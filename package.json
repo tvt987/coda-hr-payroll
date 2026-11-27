@@ -1,9 +1,9 @@
 {
   "name": "coda-hr-payroll",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
-  "description": "CodaHR Vietnam Payroll & ATS Suite — 2026 Law No. 109/2025 Payroll Calculator, Kanban Candidate ATS & Shift Attendance Enterprise SaaS",
+  "description": "CodaHR v2.0 VIP PRO — Enterprise Vietnam HRIS, 2026 Law No. 109/2025 Payroll, Annual PIT Finalization, Dept SVG Analytics, MBBank/VCB Bulk Transfer & Kanban ATS",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

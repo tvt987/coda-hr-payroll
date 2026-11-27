@@ -103,9 +103,44 @@ export const DEFAULT_SHIFT_RECORDS: ShiftAttendanceRecord[] = [
   },
 ];
 
+export const SHIFTS_STORAGE_KEY = 'codahr_shift_attendance_v2';
+
 const STATUS_CYCLE: ShiftStatus[] = ['on_shift', 'remote', 'late', 'leave'];
 
 export function cycleShiftStatus(status: ShiftStatus): ShiftStatus {
   const idx = STATUS_CYCLE.indexOf(status);
   return STATUS_CYCLE[(idx + 1) % STATUS_CYCLE.length];
+}
+
+function isValidShiftStatus(value: unknown): value is ShiftStatus {
+  return value === 'on_shift' || value === 'remote' || value === 'late' || value === 'leave';
+}
+
+export function loadShiftsFromStorage(): ShiftAttendanceRecord[] {
+  if (typeof window === 'undefined') return DEFAULT_SHIFT_RECORDS;
+  try {
+    const raw = window.localStorage.getItem(SHIFTS_STORAGE_KEY);
+    if (!raw) return DEFAULT_SHIFT_RECORDS;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_SHIFT_RECORDS;
+    const valid = parsed.filter(
+      (item): item is ShiftAttendanceRecord =>
+        Boolean(item && typeof item === 'object') &&
+        typeof (item as ShiftAttendanceRecord).id === 'string' &&
+        typeof (item as ShiftAttendanceRecord).fullName === 'string' &&
+        isValidShiftStatus((item as ShiftAttendanceRecord).status)
+    );
+    return valid.length > 0 ? valid : DEFAULT_SHIFT_RECORDS;
+  } catch {
+    return DEFAULT_SHIFT_RECORDS;
+  }
+}
+
+export function saveShiftsToStorage(shifts: ShiftAttendanceRecord[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SHIFTS_STORAGE_KEY, JSON.stringify(shifts));
+  } catch {
+    // Ignore storage quota errors in restricted browsing contexts
+  }
 }

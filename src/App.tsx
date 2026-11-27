@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
-  DEFAULT_PAYROLL_EMPLOYEES,
+  loadEmployeesFromStorage,
+  saveEmployeesToStorage,
   type EmployeePayrollRecord,
 } from './engines/payroll2026';
 import {
@@ -22,10 +23,12 @@ import {
   CreditCardIcon,
   KanbanIcon,
   MoonIcon,
+  ReceiptTaxIcon,
   SunIcon,
   TableIcon,
 } from './components/Icons';
 import { PayrollCalculatorView } from './components/PayrollCalculatorView';
+import { PitFinalizationView } from './components/PitFinalizationView';
 import { BatchPayrollView } from './components/BatchPayrollView';
 import { KanbanAtsView } from './components/KanbanAtsView';
 import { AttendanceOtView } from './components/AttendanceOtView';
@@ -37,7 +40,9 @@ export function App() {
   const [lang, setLang] = useState<Lang>('vi');
   const [currency, setCurrency] = useState<Currency>('VND');
   const [theme, setTheme] = useState<Theme>('light');
-  const [employees, setEmployees] = useState<EmployeePayrollRecord[]>(DEFAULT_PAYROLL_EMPLOYEES);
+  const [employees, setEmployees] = useState<EmployeePayrollRecord[]>(() =>
+    loadEmployeesFromStorage()
+  );
   const [candidates, setCandidates] = useState<Candidate[]>(() => loadCandidatesFromStorage());
   const [payslipTarget, setPayslipTarget] = useState<PayslipTarget | null>(null);
 
@@ -50,6 +55,10 @@ export function App() {
   }, [lang]);
 
   useEffect(() => {
+    saveEmployeesToStorage(employees);
+  }, [employees]);
+
+  useEffect(() => {
     saveCandidatesToStorage(candidates);
   }, [candidates]);
 
@@ -59,9 +68,10 @@ export function App() {
     id: WorkspaceTab;
     label: string;
     icon: typeof CalculatorIcon;
-    badge?: number;
+    badge?: number | string;
   }> = [
     { id: 'payroll', label: t.tabs.payroll, icon: CalculatorIcon },
+    { id: 'finalization', label: t.tabs.finalization, icon: ReceiptTaxIcon, badge: 'NEW' },
     { id: 'batch', label: t.tabs.batch, icon: TableIcon, badge: employees.length },
     { id: 'ats', label: t.tabs.ats, icon: KanbanIcon, badge: candidates.length },
     { id: 'attendance', label: t.tabs.attendance, icon: ClockIcon },
@@ -74,7 +84,7 @@ export function App() {
       <div className="no-print flex min-h-screen flex-col">
         {/* Sticky Top Navigation Bar */}
         <header className="sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 backdrop-blur-md">
-          <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
             {/* Brand */}
             <button
               type="button"
@@ -87,8 +97,8 @@ export function App() {
                   <span className="text-sm font-extrabold tracking-tight text-[var(--ink-primary)]">
                     CodaHR
                   </span>
-                  <span className="rounded bg-blue-600/12 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:text-blue-400">
-                    VN 2026
+                  <span className="rounded bg-blue-700 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                    v2.0 PRO
                   </span>
                 </div>
                 <span className="hidden text-[11px] font-medium text-[var(--ink-muted)] sm:block">
@@ -111,20 +121,22 @@ export function App() {
                     type="button"
                     data-testid={`nav-${item.id}`}
                     onClick={() => setActiveTab(item.id)}
-                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition xl:px-3 ${
                       active
                         ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
                         : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                     }`}
                   >
-                    <Icon className="h-3.5 w-3.5" />
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
                     <span>{item.label}</span>
                     {item.badge !== undefined && (
                       <span
-                        className={`font-mono-num rounded-md px-1.5 py-0.2 text-[10px] font-bold ${
-                          active
-                            ? 'bg-blue-600/12 text-blue-700 dark:text-blue-300'
-                            : 'bg-[var(--bg-surface)] text-[var(--ink-muted)]'
+                        className={`font-mono-num rounded-md px-1.5 py-0.2 text-[9px] font-extrabold ${
+                          item.badge === 'NEW'
+                            ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
+                            : active
+                              ? 'bg-blue-600/12 text-blue-700 dark:text-blue-300'
+                              : 'bg-[var(--bg-surface)] text-[var(--ink-muted)]'
                         }`}
                       >
                         {item.badge}
@@ -248,6 +260,10 @@ export function App() {
             />
           )}
 
+          {activeTab === 'finalization' && (
+            <PitFinalizationView employees={employees} lang={lang} currency={currency} />
+          )}
+
           {activeTab === 'batch' && (
             <BatchPayrollView
               employees={employees}
@@ -268,7 +284,7 @@ export function App() {
           )}
 
           {activeTab === 'attendance' && (
-            <AttendanceOtView lang={lang} currency={currency} />
+            <AttendanceOtView employees={employees} lang={lang} currency={currency} />
           )}
 
           {activeTab === 'pricing' && (
@@ -281,7 +297,7 @@ export function App() {
           <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 text-xs text-[var(--ink-muted)] sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
             <div className="flex items-center gap-2 font-semibold text-[var(--ink-secondary)]">
               <BrandLogoIcon className="h-5 w-5" />
-              <span>CodaHR Vietnam Payroll & ATS Suite</span>
+              <span>CodaHR v2.0 VIP PRO · Vietnam HRIS & Payroll</span>
               <span className="text-[var(--ink-muted)]">·</span>
               <span>{t.footer.builtBy}</span>
             </div>

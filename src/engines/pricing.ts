@@ -29,12 +29,13 @@ export interface PlanQuote {
 
 export const ANNUAL_DISCOUNT_RATE = 0.2;
 export const USD_EXCHANGE_RATE = 25_450;
+export const ENTERPRISE_VIP_PRO_PRICE_VND = 16_900_000;
 
-export const TECHCOMBANK_VIETQR_CONFIG = {
-  bankBin: '970407',
-  bankCode: 'TCB',
-  bankName: 'Techcombank',
-  accountNumber: '19077742964012',
+export const MBBANK_VIETQR_CONFIG = {
+  bankBin: '970422',
+  bankCode: 'MB',
+  bankName: 'MBBank',
+  accountNumber: '0325456574',
   accountName: 'TRUONG VAN TINH',
 } as const;
 
@@ -50,13 +51,13 @@ export const SAAS_PLANS: readonly SaasPlan[] = [
     featuresVi: [
       'Động cơ tính lương Luật 109/2025 & Nghị định 293/2025',
       'Xuất Phiếu lương A4 PDF & Bảng lương Excel UTF-8 BOM',
-      'Chấm công ca kíp & tự động tính OT miễn thuế TNCN',
+      'Chấm công ca kíp & tính OT 150%/200%/300%/+30% ca đêm miễn thuế',
       'Báo cáo BHXH, BHYT, BHTN theo 4 vùng lương',
     ],
     featuresEn: [
       '2026 Law 109/2025 & Decree 293/2025 payroll engine',
       'Formal A4 Payslip PDF & Excel UTF-8 BOM batch export',
-      'Shift attendance & tax-exempt OT differential engine',
+      'Shift attendance & 150%/200%/300%/+30% night OT tax-exempt engine',
       'BHXH, BHYT, BHTN schedules across Regions I–IV',
     ],
   },
@@ -64,49 +65,49 @@ export const SAAS_PLANS: readonly SaasPlan[] = [
     id: 'growth',
     nameVi: 'Growth Suite',
     nameEn: 'Growth Suite',
-    taglineVi: 'Tích hợp toàn diện Payroll + Kanban ATS + Chi phí Doanh nghiệp',
-    taglineEn: 'Unified Payroll + Kanban ATS + Employer Cost Intelligence',
+    taglineVi: 'Tích hợp Payroll + Quyết toán TNCN + Kanban ATS + Phân tích Khối',
+    taglineEn: 'Unified Payroll + Annual PIT Finalization + Kanban ATS + Dept Analytics',
     pricePerSeatMonthlyVnd: 119_000,
     minSeats: 25,
     recommended: true,
     badgeVi: 'Phổ biến nhất',
     badgeEn: 'Most Popular',
     featuresVi: [
-      'Mọi tính năng gói SME Core + Không giới hạn phòng ban',
-      'Kanban Candidate ATS 5 vòng phỏng vấn & kiểm tra dải lương',
-      'Phân tích đối chiếu tiết kiệm thuế 2026 vs 2025 theo lô',
-      'Dự toán Tổng chi phí Doanh nghiệp (23.5% BHXH/BHYT/BHTN/CĐ)',
-      'Hỗ trợ đồng bộ file chuyển khoản ngân hàng Techcombank / NAPAS',
+      'Quyết toán Thuế TNCN cuối năm 2026 & thưởng tháng 13 (Hoàn thuế / Nộp thêm)',
+      'Dashboard SVG chi phí phòng ban (Gross vs 23.5% DN vs Net)',
+      'Xuất file chi lương lô MBBank Biz / VCB DigiBiz (UTF-8 BOM chống CSV injection)',
+      'Kanban Candidate ATS 5 vòng phỏng vấn & lưu trữ Vault bảo mật',
+      'Đối chiếu tự động tiết kiệm thuế 2026 vs Luật cũ 2025',
     ],
     featuresEn: [
-      'Everything in SME Core + unlimited departments',
-      '5-stage Kanban Candidate ATS with live salary band validation',
-      'Batch 2026 vs Legacy 2025 tax savings analytics',
-      'Full Employer Cost modeling (23.5% mandatory + union)',
-      'Techcombank / NAPAS bulk payroll bank disbursement export',
+      '2026 Annual PIT Finalization & 13th-month Tet bonus (Refund vs Due)',
+      'Interactive SVG Department Cost Analytics (Gross vs 23.5% Employer vs Net)',
+      '1-click MBBank Biz / VCB DigiBiz Bulk Salary Transfer CSV (UTF-8 BOM)',
+      '5-stage Kanban Candidate ATS with live salary band & persistent vault',
+      'Automated batch 2026 vs Legacy 2025 tax savings intelligence',
     ],
   },
   {
     id: 'enterprise',
-    nameVi: 'Enterprise Scale',
-    nameEn: 'Enterprise Scale',
-    taglineVi: 'Kiến trúc đa pháp nhân cho chuỗi 500–700+ siêu thị & tập đoàn',
-    taglineEn: 'Multi-entity architecture for 500–700+ retail stores & enterprises',
-    pricePerSeatMonthlyVnd: 189_000,
+    nameVi: 'Enterprise VIP PRO',
+    nameEn: 'Enterprise VIP PRO',
+    taglineVi: 'Gói chuẩn 16,900,000₫/tháng (100+ nhân sự) cho chuỗi 500–700+ chi nhánh',
+    taglineEn: '16,900,000 VND flagship suite (100+ seats) for 500–700+ locations & enterprises',
+    pricePerSeatMonthlyVnd: 169_000,
     minSeats: 100,
-    badgeVi: '700+ Chi nhánh',
-    badgeEn: '700+ Locations',
+    badgeVi: 'VIP PRO · 16.9M',
+    badgeEn: 'VIP PRO · 16.9M',
     featuresVi: [
-      'Mọi tính năng gói Growth + Đa pháp nhân & phân quyền RBAC',
+      'Toàn bộ tính năng Growth Suite + Đa pháp nhân & phân quyền RBAC',
       'SSO doanh nghiệp (Keycloak OAuth 2.0 / OIDC / SAML 2.0)',
-      'Open API tích hợp SAP / Fast / MISA & hệ thống POS bán lẻ',
-      'SLA 99.95%, nhật ký kiểm toán thuế TNCN & hỗ trợ triển khai riêng',
+      'Open API kết nối SAP / Fast / MISA, MBBank / VCB Host-to-Host & POS',
+      'SLA 99.95%, nhật ký kiểm toán Quyết toán thuế TNCN & kiến trúc sư đồng hành',
     ],
     featuresEn: [
-      'Everything in Growth + multi-entity legal structures & RBAC',
+      'Everything in Growth Suite + multi-entity legal structures & RBAC',
       'Enterprise SSO (Keycloak OAuth 2.0 / OIDC / SAML 2.0)',
-      'Open REST API for SAP, MISA & retail POS synchronization',
-      '99.95% SLA, immutable PIT audit logs & dedicated architect onboarding',
+      'Open REST API for SAP, MISA, MBBank/VCB Host-to-Host & retail POS',
+      '99.95% SLA, immutable PIT finalization audit logs & dedicated architect',
     ],
   },
 ] as const;
@@ -167,7 +168,7 @@ export function computeCrc16Ccitt(data: string): string {
 
 /**
  * Builds a standards-compliant NAPAS 247 / EMVCo VietQR payload string
- * scannable by Vietnamese banking apps (Techcombank, Vietcombank, MB, ACB, MoMo).
+ * scannable by Vietnamese banking apps (MBBank, Vietcombank, Techcombank, ACB, MoMo).
  */
 export function buildVietQrEmvPayload(params: {
   amountVnd: number;
@@ -175,8 +176,8 @@ export function buildVietQrEmvPayload(params: {
   bankBin?: string;
   accountNumber?: string;
 }): string {
-  const bankBin = params.bankBin ?? TECHCOMBANK_VIETQR_CONFIG.bankBin;
-  const accountNumber = params.accountNumber ?? TECHCOMBANK_VIETQR_CONFIG.accountNumber;
+  const bankBin = params.bankBin ?? MBBANK_VIETQR_CONFIG.bankBin;
+  const accountNumber = params.accountNumber ?? MBBANK_VIETQR_CONFIG.accountNumber;
   const cleanAmount = Math.max(0, Math.round(params.amountVnd));
   const cleanMemo = params.memo
     .normalize('NFD')

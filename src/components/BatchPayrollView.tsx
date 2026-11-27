@@ -1,23 +1,35 @@
 import { useMemo, useState } from 'react';
 import {
+  DEFAULT_PAYROLL_EMPLOYEES,
+  DEPARTMENT_LIST,
   calculateGrossToNet,
   computeBatchPayroll,
+  computeDepartmentAnalytics,
+  exportBankBatchCsvBom,
   exportPayrollToCsvBom,
+  type BankBatchFormat,
+  type BankCode,
+  type DepartmentName,
   type EmployeePayrollRecord,
   type RegionCode,
 } from '../engines/payroll2026';
 import {
   COPY,
   formatMoney,
+  formatPercent,
   type Currency,
   type Lang,
 } from '../i18n/translations';
 import {
+  ChartBarIcon,
   CheckIcon,
   CloseIcon,
+  DatabaseIcon,
   DownloadIcon,
+  LandmarkIcon,
   PlusIcon,
   PrinterIcon,
+  RefreshIcon,
   SearchIcon,
   TrashIcon,
 } from './Icons';
@@ -31,12 +43,14 @@ interface BatchPayrollViewProps {
   onOpenPayslip: (target: PayslipTarget) => void;
 }
 
-const DEPARTMENTS: Array<EmployeePayrollRecord['department']> = [
-  'Engineering',
-  'Product',
-  'Retail Ops',
-  'People & Finance',
-];
+const BANK_CODES: BankCode[] = ['MB', 'VCB', 'TCB', 'ACB'];
+
+const DEPT_COLORS: Record<DepartmentName, string> = {
+  Engineering: '#1d4ed8',
+  Sales: '#059669',
+  Operations: '#ea580c',
+  Product: '#7c3aed',
+};
 
 const EMPTY_FORM: Omit<EmployeePayrollRecord, 'id'> = {
   code: 'CHR-0150',
@@ -48,7 +62,21 @@ const EMPTY_FORM: Omit<EmployeePayrollRecord, 'id'> = {
   dependents: 0,
   insuranceMode: 'full',
   bankLast4: '4012',
+  bankCode: 'MB',
+  bankAccount: '0325454012',
 };
+
+function triggerCsvDownload(csvContent: string, filename: string): void {
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 
 export function BatchPayrollView({
   employees,
@@ -65,6 +93,9 @@ export function BatchPayrollView({
   const [toast, setToast] = useState<string | null>(null);
 
   const t = COPY[lang].batch;
+
+  const fullBatch = useMemo(() => computeBatchPayroll(employees), [employees]);
+  const deptAnalytics = useMemo(() => computeDepartmentAnalytics(employees), [employees]);
 
   const filteredEmployees = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -90,11 +121,42 @@ export function BatchPayrollView({
     [form.grossSalary, form.dependents, form.region]
   );
 
+  // SVG Donut ring geometry (r = 56, C = 351.858)
+  const donutSegments = useMemo(() => {
+    const radius = 56;
+    const circumference = 2 * Math.PI * radius;
+    let offset = 0;
+    return deptAnalytics.map((item) => {
+      const length = (item.costSharePct / 100) * circumference;
+      const seg = {
+        ...item,
+        color: DEPT_COLORS[item.department],
+        dashArray: `${Math.max(0, length - 2)} ${circumference}`,
+        dashOffset: -offset,
+      };
+      offset += length;
+      return seg;
+    });
+  }, [deptAnalytics]);
+
+  const maxDeptEmployerCost = useMemo(
+    () => Math.max(1, ...deptAnalytics.map((d) => d.totalEmployerCost)),
+    [deptAnalytics]
+  );
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 3400);
+  };
+
   const openAddModal = () => {
     setEditingId(null);
+    const nextCodeNum = 145 + employees.length;
     setForm({
       ...EMPTY_FORM,
-      code: `CHR-0${145 + employees.length}`,
+      code: `CHR-0${nextCodeNum}`,
+      bankAccount: `032545${String(4000 + employees.length).slice(-4)}`,
+      bankLast4: String(4000 + employees.length).slice(-4),
     });
     setModalOpen(true);
   };
@@ -112,6 +174,8 @@ export function BatchPayrollView({
       insuranceMode: emp.insuranceMode,
       customInsuranceBase: emp.customInsuranceBase,
       bankLast4: emp.bankLast4,
+      bankCode: emp.bankCode ?? 'MB',
+      bankAccount: emp.bankAccount ?? `032545${emp.bankLast4}`,
     });
     setModalOpen(true);
   };
@@ -119,11 +183,22 @@ export function BatchPayrollView({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.fullName.trim() || !form.title.trim()) return;
+    const cleanAccount = (form.bankAccount ?? '').replace(/\s+/g, '') || `032545${form.bankLast4}`;
+    const derivedLast4 = cleanAccount.replace(/\D/g, '').slice(-4) || form.bankLast4 || '0000';
 
     if (editingId) {
       onChangeEmployees(
         employees.map((item) =>
-          item.id === editingId ? { ...form, id: editingId, fullName: form.fullName.trim(), title: form.title.trim() } : item
+          item.id === editingId
+            ? {
+                ...form,
+                id: editingId,
+                fullName: form.fullName.trim(),
+                title: form.title.trim(),
+                bankAccount: cleanAccount,
+                bankLast4: derivedLast4,
+              }
+            : item
         )
       );
     } else {
@@ -132,6 +207,8 @@ export function BatchPayrollView({
         id: `emp-${Date.now().toString(36)}`,
         fullName: form.fullName.trim(),
         title: form.title.trim(),
+        bankAccount: cleanAccount,
+        bankLast4: derivedLast4,
       };
       onChangeEmployees([next, ...employees]);
     }
@@ -142,41 +219,79 @@ export function BatchPayrollView({
     onChangeEmployees(employees.filter((e) => e.id !== id));
   };
 
+  const handleResetVault = () => {
+    onChangeEmployees(DEFAULT_PAYROLL_EMPLOYEES);
+    setDeptFilter('ALL');
+    setSearch('');
+  };
+
   const handleExportCsv = () => {
     const csv = exportPayrollToCsvBom(filteredEmployees, lang);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `CodaHR_Payroll_2026_11_${lang.toUpperCase()}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    triggerCsvDownload(csv, `CodaHR_Payroll_2026_11_${lang.toUpperCase()}.csv`);
+    showToast(t.csvExportedToast);
+  };
 
-    setToast(t.csvExportedToast);
-    window.setTimeout(() => setToast(null), 3200);
+  const handleExportBankBatch = (bankFormat: BankBatchFormat) => {
+    const csv = exportBankBatchCsvBom(filteredEmployees, bankFormat, 'T11/2026');
+    const filename =
+      bankFormat === 'mbbank'
+        ? 'CodaHR_MBBank_Biz_BulkSalary_T11_2026.csv'
+        : 'CodaHR_VCB_DigiBiz_BulkSalary_T11_2026.csv';
+    triggerCsvDownload(csv, filename);
+    showToast(bankFormat === 'mbbank' ? t.mbExportedToast : t.vcbExportedToast);
   };
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-xl font-extrabold tracking-tight text-[var(--ink-primary)] sm:text-2xl">
+      {/* Header + 1-Click Bank Transfer & Ledger Export Toolbar */}
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
+        <div className="max-w-2xl">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-600/25 bg-emerald-600/8 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+            <DatabaseIcon className="h-3 w-3" />
+            <span>{t.vaultSynced}</span>
+          </div>
+          <h1 className="mt-1.5 text-xl font-extrabold tracking-tight text-[var(--ink-primary)] sm:text-2xl">
             {t.title}
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-secondary)]">{t.subtitle}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="export-mbbank-csv-btn"
+            onClick={() => handleExportBankBatch('mbbank')}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-blue-600/35 bg-blue-600/8 px-3 py-2 text-xs font-bold text-blue-700 transition hover:bg-blue-600/15 dark:text-blue-300"
+          >
+            <LandmarkIcon className="h-3.5 w-3.5" />
+            <span>{t.exportMbCsv}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="export-vcb-csv-btn"
+            onClick={() => handleExportBankBatch('vcb')}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-600/35 bg-emerald-600/8 px-3 py-2 text-xs font-bold text-emerald-700 transition hover:bg-emerald-600/15 dark:text-emerald-300"
+          >
+            <LandmarkIcon className="h-3.5 w-3.5" />
+            <span>{t.exportVcbCsv}</span>
+          </button>
           <button
             type="button"
             data-testid="export-csv-btn"
             onClick={handleExportCsv}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-bold text-[var(--ink-primary)] transition hover:bg-[var(--bg-elevated)]"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-bold text-[var(--ink-primary)] transition hover:bg-[var(--bg-elevated)]"
           >
-            <DownloadIcon className="h-4 w-4 text-emerald-600" />
+            <DownloadIcon className="h-3.5 w-3.5 text-emerald-600" />
             <span>{t.exportCsv}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleResetVault}
+            title={t.resetVault}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--ink-secondary)] transition hover:bg-[var(--bg-elevated)]"
+          >
+            <RefreshIcon className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{t.resetVault}</span>
           </button>
           <button
             type="button"
@@ -191,8 +306,11 @@ export function BatchPayrollView({
       </div>
 
       {toast && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-600/30 bg-emerald-600/10 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-          <CheckIcon className="h-4 w-4" />
+        <div
+          data-testid="batch-export-toast"
+          className="flex items-center gap-2 rounded-xl border border-emerald-600/30 bg-emerald-600/10 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300"
+        >
+          <CheckIcon className="h-4 w-4 shrink-0" />
           <span>{toast}</span>
         </div>
       )}
@@ -231,6 +349,228 @@ export function BatchPayrollView({
         </div>
       </div>
 
+      {/* Interactive Department Cost & Headcount Analytics SVG Dashboard */}
+      <section
+        data-testid="dept-analytics-dashboard"
+        className="grid gap-5 lg:grid-cols-12"
+      >
+        {/* Left: Department Payroll Cost Comparison SVG Bar Chart */}
+        <div className="surface-card rounded-2xl p-5 lg:col-span-8">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <ChartBarIcon className="h-4 w-4 text-blue-700 dark:text-blue-400" />
+                <h2 className="text-sm font-extrabold text-[var(--ink-primary)]">
+                  {t.analyticsTitle}
+                </h2>
+              </div>
+              <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">{t.analyticsSubtitle}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-[10px] font-bold">
+              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                <span className="h-2.5 w-2.5 rounded-xs bg-emerald-600" />
+                {t.chartLegendNet}
+              </span>
+              <span className="inline-flex items-center gap-1 text-blue-700 dark:text-blue-400">
+                <span className="h-2.5 w-2.5 rounded-xs bg-blue-600" />
+                {t.chartLegendGross}
+              </span>
+              <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-400">
+                <span className="h-2.5 w-2.5 rounded-xs bg-indigo-500" />
+                {t.chartLegendEmployer}
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-4 w-full overflow-hidden">
+            <svg
+              viewBox="0 0 640 228"
+              className="h-auto w-full"
+              role="img"
+              aria-label={t.analyticsTitle}
+            >
+              {deptAnalytics.map((dept, idx) => {
+                const y = 8 + idx * 54;
+                const barMaxW = 360;
+                const netW = Math.max(2, Math.round((dept.totalNet / maxDeptEmployerCost) * barMaxW));
+                const grossW = Math.max(2, Math.round((dept.totalGross / maxDeptEmployerCost) * barMaxW));
+                const empCostW = Math.max(
+                  2,
+                  Math.round((dept.totalEmployerCost / maxDeptEmployerCost) * barMaxW)
+                );
+                const isSelected = deptFilter === dept.department;
+
+                return (
+                  <g
+                    key={dept.department}
+                    className="cursor-pointer"
+                    onClick={() =>
+                      setDeptFilter((prev) => (prev === dept.department ? 'ALL' : dept.department))
+                    }
+                  >
+                    <rect
+                      x="0"
+                      y={y}
+                      width="640"
+                      height="46"
+                      rx="10"
+                      className={
+                        isSelected
+                          ? 'fill-blue-600/10 stroke-blue-600/40'
+                          : 'fill-transparent hover:fill-[var(--bg-elevated)]/65'
+                      }
+                      strokeWidth={isSelected ? '1.2' : '0'}
+                    />
+                    <circle
+                      cx="12"
+                      cy={y + 16}
+                      r="4"
+                      fill={DEPT_COLORS[dept.department]}
+                    />
+                    <text
+                      x="22"
+                      y={y + 20}
+                      className="fill-[var(--ink-primary)] text-[11px] font-extrabold"
+                    >
+                      {dept.department}
+                    </text>
+                    <text
+                      x="22"
+                      y={y + 34}
+                      className="font-mono-num fill-[var(--ink-muted)] text-[10px] font-semibold"
+                    >
+                      {dept.headcount} HC · {formatPercent(dept.costSharePct, 0)}
+                    </text>
+
+                    {/* 3 Stacked Mini Comparison Bars: Net, Gross, Total Employer Cost */}
+                    <rect x="132" y={y + 8} width={barMaxW} height="8" rx="4" className="fill-[var(--bg-elevated)]" />
+                    <rect x="132" y={y + 8} width={netW} height="8" rx="4" fill="#059669" />
+
+                    <rect x="132" y={y + 19} width={barMaxW} height="8" rx="4" className="fill-[var(--bg-elevated)]" />
+                    <rect x="132" y={y + 19} width={grossW} height="8" rx="4" fill="#1d4ed8" />
+
+                    <rect x="132" y={y + 30} width={barMaxW} height="8" rx="4" className="fill-[var(--bg-elevated)]" />
+                    <rect x="132" y={y + 30} width={empCostW} height="8" rx="4" fill="#6366f1" />
+
+                    {/* Right Numeric Summary */}
+                    <text
+                      x="632"
+                      y={y + 19}
+                      textAnchor="end"
+                      className="font-mono-num fill-[var(--ink-primary)] text-[11px] font-extrabold"
+                    >
+                      {formatMoney(dept.totalEmployerCost, currency, lang, true)}
+                    </text>
+                    <text
+                      x="632"
+                      y={y + 34}
+                      textAnchor="end"
+                      className="font-mono-num fill-emerald-700 text-[10px] font-bold dark:fill-emerald-400"
+                    >
+                      Net {formatMoney(dept.totalNet, currency, lang, true)}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+        </div>
+
+        {/* Right: Headcount & Budget Share SVG Donut */}
+        <div className="surface-card flex flex-col justify-between rounded-2xl p-5 lg:col-span-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-extrabold text-[var(--ink-primary)]">{t.donutTitle}</h2>
+            <span className="font-mono-num text-[11px] font-bold text-[var(--ink-muted)]">
+              {fullBatch.headcount} HC
+            </span>
+          </div>
+
+          <div className="my-3 flex items-center justify-center">
+            <svg
+              viewBox="0 0 156 156"
+              className="h-36 w-36"
+              role="img"
+              aria-label={t.donutTitle}
+            >
+              <circle
+                cx="78"
+                cy="78"
+                r="56"
+                fill="none"
+                strokeWidth="16"
+                className="stroke-[var(--bg-elevated)]"
+              />
+              {donutSegments.map((seg) => (
+                <circle
+                  key={seg.department}
+                  cx="78"
+                  cy="78"
+                  r="56"
+                  fill="none"
+                  stroke={seg.color}
+                  strokeWidth={deptFilter === seg.department ? '20' : '16'}
+                  strokeDasharray={seg.dashArray}
+                  strokeDashoffset={seg.dashOffset}
+                  transform="rotate(-90 78 78)"
+                  className="cursor-pointer transition-all duration-200"
+                  onClick={() =>
+                    setDeptFilter((prev) => (prev === seg.department ? 'ALL' : seg.department))
+                  }
+                />
+              ))}
+              <text
+                x="78"
+                y="74"
+                textAnchor="middle"
+                className="font-mono-num fill-[var(--ink-primary)] text-[14px] font-extrabold"
+              >
+                {formatMoney(fullBatch.totalEmployerCost, currency, lang, true)}
+              </text>
+              <text
+                x="78"
+                y="90"
+                textAnchor="middle"
+                className="fill-[var(--ink-muted)] text-[9px] font-bold uppercase"
+              >
+                Total CTC / Mo
+              </text>
+            </svg>
+          </div>
+
+          <div className="space-y-1.5 text-[11px]">
+            {deptAnalytics.map((item) => {
+              const active = deptFilter === item.department;
+              return (
+                <button
+                  key={item.department}
+                  type="button"
+                  onClick={() =>
+                    setDeptFilter((prev) => (prev === item.department ? 'ALL' : item.department))
+                  }
+                  className={`flex w-full cursor-pointer items-center justify-between rounded-lg border px-2.5 py-1.5 transition ${
+                    active
+                      ? 'border-blue-600 bg-blue-600/10'
+                      : 'border-transparent hover:bg-[var(--bg-elevated)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 font-bold text-[var(--ink-primary)]">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: DEPT_COLORS[item.department] }}
+                    />
+                    {item.department}
+                  </span>
+                  <span className="font-mono-num text-[var(--ink-secondary)]">
+                    {item.headcount} · {t.avgGrossLabel}{' '}
+                    {formatMoney(item.avgGross, currency, lang, true)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
       {/* Filter Toolbar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-xs">
@@ -244,12 +584,13 @@ export function BatchPayrollView({
           />
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {['ALL', ...DEPARTMENTS].map((dept) => {
+          {['ALL', ...DEPARTMENT_LIST].map((dept) => {
             const active = deptFilter === dept;
             return (
               <button
                 key={dept}
                 type="button"
+                data-testid={`dept-filter-${dept}`}
                 onClick={() => setDeptFilter(dept)}
                 className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                   active
@@ -267,7 +608,7 @@ export function BatchPayrollView({
       {/* Payroll Ledger Table */}
       <div className="surface-card overflow-hidden rounded-2xl">
         <div className="thin-scroll overflow-x-auto">
-          <table className="w-full min-w-[860px] border-collapse text-left text-xs">
+          <table className="w-full min-w-[880px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] font-bold tracking-wide text-[var(--ink-muted)] uppercase">
                 <th className="px-4 py-3">{t.colEmp}</th>
@@ -283,22 +624,25 @@ export function BatchPayrollView({
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
               {batch.rows.map(({ employee, payroll }) => (
-                <tr
-                  key={employee.id}
-                  className="transition hover:bg-[var(--bg-elevated)]/65"
-                >
+                <tr key={employee.id} className="transition hover:bg-[var(--bg-elevated)]/65">
                   <td className="px-4 py-3">
                     <p className="font-bold text-[var(--ink-primary)]">{employee.fullName}</p>
                     <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
-                      <span className="font-mono-num font-semibold">{employee.code}</span> · {employee.title}
+                      <span className="font-mono-num font-semibold">{employee.code}</span> ·{' '}
+                      {employee.title}
                     </p>
                   </td>
                   <td className="px-3 py-3">
-                    <span className="inline-block rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink-secondary)]">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink-secondary)]">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: DEPT_COLORS[employee.department] }}
+                      />
                       {employee.department}
                     </span>
                     <p className="font-mono-num mt-0.5 text-[10px] text-[var(--ink-muted)]">
-                      R-{employee.region} · {employee.dependents} NPT
+                      R-{employee.region} · {employee.dependents} NPT · {employee.bankCode ?? 'MB'} ****
+                      {employee.bankLast4}
                     </p>
                   </td>
                   <td className="font-mono-num px-3 py-3 text-right font-semibold">
@@ -308,7 +652,9 @@ export function BatchPayrollView({
                     -{formatMoney(payroll.employeeInsurance.total, currency, lang)}
                   </td>
                   <td className="font-mono-num whitespace-nowrap px-3 py-3 text-right font-semibold text-orange-600 dark:text-orange-400">
-                    {payroll.pit2026 > 0 ? `-${formatMoney(payroll.pit2026, currency, lang)}` : formatMoney(0, currency, lang)}
+                    {payroll.pit2026 > 0
+                      ? `-${formatMoney(payroll.pit2026, currency, lang)}`
+                      : formatMoney(0, currency, lang)}
                   </td>
                   <td className="font-mono-num whitespace-nowrap px-3 py-3 text-right font-bold text-emerald-700 dark:text-emerald-400">
                     +{formatMoney(payroll.monthlyTaxSaving, currency, lang)}
@@ -363,8 +709,12 @@ export function BatchPayrollView({
                 <td className="px-4 py-3 text-[var(--ink-primary)]" colSpan={2}>
                   TOTAL ({batch.headcount})
                 </td>
-                <td className="font-mono-num px-3 py-3 text-right">{formatMoney(batch.totalGross, currency, lang)}</td>
-                <td className="font-mono-num px-3 py-3 text-right">-{formatMoney(batch.totalEmployeeInsurance, currency, lang)}</td>
+                <td className="font-mono-num px-3 py-3 text-right">
+                  {formatMoney(batch.totalGross, currency, lang)}
+                </td>
+                <td className="font-mono-num px-3 py-3 text-right">
+                  -{formatMoney(batch.totalEmployeeInsurance, currency, lang)}
+                </td>
                 <td className="font-mono-num px-3 py-3 text-right text-orange-600 dark:text-orange-400">
                   -{formatMoney(batch.totalPit2026, currency, lang)}
                 </td>
@@ -374,7 +724,9 @@ export function BatchPayrollView({
                 <td className="font-mono-num px-3 py-3 text-right text-blue-700 dark:text-blue-400">
                   {formatMoney(batch.totalNet, currency, lang)}
                 </td>
-                <td className="font-mono-num px-3 py-3 text-right">{formatMoney(batch.totalEmployerCost, currency, lang)}</td>
+                <td className="font-mono-num px-3 py-3 text-right">
+                  {formatMoney(batch.totalEmployerCost, currency, lang)}
+                </td>
                 <td className="px-4 py-3" />
               </tr>
             </tfoot>
@@ -389,7 +741,7 @@ export function BatchPayrollView({
           role="dialog"
           aria-modal="true"
         >
-          <div className="surface-card w-full max-w-lg rounded-2xl p-6">
+          <div className="surface-card max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
               <h2 className="text-base font-extrabold text-[var(--ink-primary)]">
                 {editingId ? t.modalEditTitle : t.modalAddTitle}
@@ -446,12 +798,12 @@ export function BatchPayrollView({
                     onChange={(e) =>
                       setForm((f) => ({
                         ...f,
-                        department: e.target.value as EmployeePayrollRecord['department'],
+                        department: e.target.value as DepartmentName,
                       }))
                     }
                     className="input-field mt-1 w-full rounded-xl px-3 py-2"
                   >
-                    {DEPARTMENTS.map((d) => (
+                    {DEPARTMENT_LIST.map((d) => (
                       <option key={d} value={d}>
                         {d}
                       </option>
@@ -470,7 +822,10 @@ export function BatchPayrollView({
                     step={500_000}
                     value={form.grossSalary}
                     onChange={(e) =>
-                      setForm((f) => ({ ...f, grossSalary: Math.max(0, Number(e.target.value) || 0) }))
+                      setForm((f) => ({
+                        ...f,
+                        grossSalary: Math.max(0, Number(e.target.value) || 0),
+                      }))
                     }
                     className="input-field font-mono-num mt-1 w-full rounded-xl px-3 py-2 font-bold"
                   />
@@ -483,14 +838,17 @@ export function BatchPayrollView({
                     max={10}
                     value={form.dependents}
                     onChange={(e) =>
-                      setForm((f) => ({ ...f, dependents: Math.max(0, Number(e.target.value) || 0) }))
+                      setForm((f) => ({
+                        ...f,
+                        dependents: Math.max(0, Number(e.target.value) || 0),
+                      }))
                     }
                     className="input-field font-mono-num mt-1 w-full rounded-xl px-3 py-2 font-bold"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="font-semibold text-[var(--ink-secondary)]">{t.fieldRegion}</label>
                   <select
@@ -506,11 +864,32 @@ export function BatchPayrollView({
                   </select>
                 </div>
                 <div>
-                  <label className="font-semibold text-[var(--ink-secondary)]">{t.fieldBank4}</label>
+                  <label className="font-semibold text-[var(--ink-secondary)]">{t.fieldBankCode}</label>
+                  <select
+                    value={form.bankCode ?? 'MB'}
+                    onChange={(e) => setForm((f) => ({ ...f, bankCode: e.target.value as BankCode }))}
+                    className="input-field mt-1 w-full rounded-xl px-3 py-2 font-semibold"
+                  >
+                    {BANK_CODES.map((code) => (
+                      <option key={code} value={code}>
+                        {code}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold text-[var(--ink-secondary)]">
+                    {t.fieldBankAccount}
+                  </label>
                   <input
-                    maxLength={4}
-                    value={form.bankLast4}
-                    onChange={(e) => setForm((f) => ({ ...f, bankLast4: e.target.value.replace(/\D/g, '').slice(0, 4) }))}
+                    value={form.bankAccount ?? ''}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        bankAccount: e.target.value.replace(/[^0-9A-Za-z]/g, '').slice(0, 18),
+                      }))
+                    }
+                    placeholder="0325456574"
                     className="input-field font-mono-num mt-1 w-full rounded-xl px-3 py-2"
                   />
                 </div>

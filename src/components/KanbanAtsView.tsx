@@ -22,6 +22,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CloseIcon,
+  DatabaseIcon,
   PlusIcon,
   TrashIcon,
 } from './Icons';
@@ -119,7 +120,11 @@ export function KanbanAtsView({
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-xl font-extrabold tracking-tight text-[var(--ink-primary)] sm:text-2xl">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-600/25 bg-emerald-600/8 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+            <DatabaseIcon className="h-3 w-3" />
+            <span>{t.vaultSynced}</span>
+          </div>
+          <h1 className="mt-1.5 text-xl font-extrabold tracking-tight text-[var(--ink-primary)] sm:text-2xl">
             {t.title}
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-secondary)]">{t.subtitle}</p>

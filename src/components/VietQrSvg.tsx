@@ -7,7 +7,7 @@ interface VietQrSvgProps {
 }
 
 /**
- * Renders a genuine scannable NAPAS 247 / EMVCo VietQR payload directly as crisp inline SVG <rect>
+ * Renders a genuine scannable NAPAS 247 / EMVCo MBBank VietQR payload directly as crisp inline SVG <rect>
  * elements with zero external network image requests and zero innerHTML usage.
  */
 export function VietQrSvg({ payload, size = 216 }: VietQrSvgProps) {
@@ -30,9 +30,9 @@ export function VietQrSvg({ payload, size = 216 }: VietQrSvgProps) {
 
   return (
     <div className="inline-flex flex-col items-center rounded-2xl bg-white p-3.5 shadow-sm ring-1 ring-slate-200">
-      <div className="mb-2 flex w-full items-center justify-between px-1">
-        <span className="text-[10px] font-bold tracking-wider text-rose-600 uppercase">
-          TECHCOMBANK
+      <div className="mb-2 flex w-full items-center justify-between gap-2 px-1">
+        <span className="text-[10px] font-extrabold tracking-wider text-blue-800 uppercase">
+          MBBANK · 970422
         </span>
         <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-blue-700">
           VietQR · NAPAS 247
@@ -43,7 +43,7 @@ export function VietQrSvg({ payload, size = 216 }: VietQrSvgProps) {
         height={size}
         viewBox={`0 0 ${viewBoxSize} ${viewBoxSize}`}
         role="img"
-        aria-label="Techcombank VietQR Payment Code"
+        aria-label="MBBank VietQR Payment Code 970422 0325456574"
         shapeRendering="crispEdges"
       >
         <rect x="0" y="0" width={viewBoxSize} height={viewBoxSize} fill="#ffffff" />
