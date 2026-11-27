@@ -1,9 +1,9 @@
 {
   "name": "coda-hr-payroll",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
-  "description": "CodaHR v2.0 VIP PRO — Enterprise Vietnam HRIS, 2026 Law No. 109/2025 Payroll, Annual PIT Finalization, Dept SVG Analytics, MBBank/VCB Bulk Transfer & Kanban ATS",
+  "description": "CodaHR Enterprise v3.0 — Full-Stack .NET 10 + React 19 Vietnam 2026 Law 109/2025 Payroll, Salary Band Equity Heatmap, Drag-Drop Kanban ATS & Offer Modeler",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

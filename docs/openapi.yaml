@@ -1,0 +1,511 @@
+openapi: 3.1.0
+info:
+  title: CodaHR Enterprise v3.0 — Vietnam 2026 Payroll & ATS API
+  version: 3.0.0
+  summary: Clean Architecture .NET 10 Minimal API for Vietnam Law No. 109/2025/QH15 Payroll, Batch Employer Cost & ATS Stage Transitions
+  description: |
+    Production API powering CodaHR Enterprise v3.0. Implements Vietnam Personal Income Tax Law No. 109/2025/QH15
+    (5 progressive brackets, 15.5M VND self deduction, 6.2M VND dependent deduction), Decree No. 293/2025/ND-CP
+    regional minimum wages and 20x BHTN ceilings, 50.6M VND BHXH/BHYT caps, <= 1 VND binary-search Net->Gross
+    inverse solver, multi-employee batch payroll & 23.5% employer liability ledger, and strict ATS pipeline stage
+    state-machine transitions with integrated Offer Gross<->Net modeling.
+  contact:
+    name: Truong Van Tinh — Solution Architect
+    email: tinhkun102@gmail.com
+    url: https://github.com/tvt987/coda-hr-payroll
+
+servers:
+  - url: http://localhost:8080
+    description: Local .NET 10 API server
+  - url: http://localhost:3000
+    description: Docker Compose Nginx reverse proxy
+
+tags:
+  - name: System
+    description: Service health and statutory constants
+  - name: Payroll
+    description: Vietnam 2026 Law No. 109/2025/QH15 Gross<->Net and Batch Payroll endpoints
+  - name: ATS
+    description: Candidate pipeline stage state machine and Offer Compensation Modeler
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Service liveness and statutory compliance metadata
+      operationId: getHealth
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service, version, runtime, lawVersion, timestampUtc]
+                properties:
+                  status:
+                    type: string
+                    const: healthy
+                  service:
+                    type: string
+                    example: CodaHr.Api
+                  version:
+                    type: string
+                    example: 3.0.0
+                  runtime:
+                    type: string
+                    example: 10.0.4
+                  lawVersion:
+                    type: string
+                    example: Vietnam Law No. 109/2025/QH15 & Decree 293/2025/ND-CP
+                  timestampUtc:
+                    type: string
+                    format: date-time
+
+  /api/v1/payroll/constants:
+    get:
+      tags: [System]
+      summary: Retrieve statutory Vietnam 2026 deductions, ceilings, regional wages & 5 PIT brackets
+      operationId: getPayrollConstants
+      responses:
+        "200":
+          description: Statutory constants table
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lawVersion:
+                    type: string
+                  selfDeduction2026:
+                    type: integer
+                    format: int64
+                    example: 15500000
+                  dependentDeduction2026:
+                    type: integer
+                    format: int64
+                    example: 6200000
+                  bhxhBhytCeiling2026:
+                    type: integer
+                    format: int64
+                    example: 50600000
+                  regionalMinWages:
+                    type: object
+                    additionalProperties:
+                      type: integer
+                      format: int64
+                  bhtnCeilings:
+                    type: object
+                    additionalProperties:
+                      type: integer
+                      format: int64
+                  pitBrackets2026:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PitBracket"
+
+  /api/v1/payroll/gross-to-net:
+    post:
+      tags: [Payroll]
+      summary: Calculate Vietnam 2026 Law 109/2025 Gross -> Net, Legacy 2025 savings delta & 23.5% Employer Cost
+      operationId: calculateGrossToNet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollCalculationRequest"
+            examples:
+              seniorEngineerRegionI:
+                summary: 45M Gross, 1 dependent, Region I
+                value:
+                  grossSalary: 45000000
+                  dependents: 1
+                  region: I
+                  insuranceMode: Full
+                  nonTaxableAllowance: 0
+      responses:
+        "200":
+          description: Exact 2026 vs 2025 payroll breakdown and employer cost
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollCalculationResult"
+        "400":
+          description: Validation error (RFC 7807 ProblemDetails)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /api/v1/payroll/net-to-gross:
+    post:
+      tags: [Payroll]
+      summary: Binary-search Net -> Gross inverse solver converging within <= 1 VND accuracy
+      operationId: solveNetToGross
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NetToGrossRequest"
+            examples:
+              targetNet50M:
+                summary: Target 50M Net, 2 dependents, Region I
+                value:
+                  targetNet: 50000000
+                  dependents: 2
+                  region: I
+                  insuranceMode: Full
+                  nonTaxableAllowance: 0
+      responses:
+        "200":
+          description: Solved Gross salary and full 2026 payroll breakdown (|net2026 - targetNet| <= 1 VND)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollCalculationResult"
+        "400":
+          description: Validation error (RFC 7807 ProblemDetails)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /api/v1/payroll/batch-run:
+    post:
+      tags: [Payroll]
+      summary: Compute multi-employee batch payroll, department cost rollups & 23.5% employer liability summary
+      operationId: runBatchPayroll
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchPayrollRequest"
+      responses:
+        "200":
+          description: Batch payroll ledger and employer liability summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchPayrollSummary"
+        "400":
+          description: Empty or invalid batch input
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /api/v1/ats/candidates:
+    get:
+      tags: [ATS]
+      summary: List active ATS candidates in the hiring pipeline
+      operationId: listCandidates
+      responses:
+        "200":
+          description: List of ATS candidates
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CandidateProfile"
+
+  /api/v1/ats/candidates/{id}/transition:
+    post:
+      tags: [ATS]
+      summary: Validate ATS stage state-machine transition and compute 2026 Offer Gross<->Net compensation
+      operationId: transitionCandidateStage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Unique ATS candidate identifier (e.g., cand-01)
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CandidateTransitionRequest"
+            examples:
+              promoteToOfferGross:
+                summary: Promote cand-01 from Technical -> Offer at 66M Gross
+                value:
+                  targetStage: Offer
+                  offerMode: GrossToNet
+                  offerGross: 66000000
+                  dependents: 1
+                  region: I
+      responses:
+        "200":
+          description: Transition approved with computed Law 109/2025 Offer compensation & 23.5% Employer Cost
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CandidateTransitionResponse"
+        "400":
+          description: Invalid stage transition (e.g. stage skipping or regressing Hired) or invalid compensation inputs
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Candidate not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+components:
+  schemas:
+    RegionCode:
+      type: string
+      enum: [I, II, III, IV]
+      description: Vietnam Decree 293/2025/ND-CP minimum wage region
+
+    InsuranceMode:
+      type: string
+      enum: [Full, Custom]
+
+    AtsStage:
+      type: string
+      enum: [Applied, Screen, Technical, Offer, Hired, Rejected]
+
+    OfferCalculationMode:
+      type: string
+      enum: [GrossToNet, NetToGross]
+
+    PitBracket:
+      type: object
+      required: [level, min, max, rate]
+      properties:
+        level: { type: integer }
+        min: { type: integer, format: int64 }
+        max: { type: [integer, "null"], format: int64 }
+        rate: { type: number }
+
+    PitBracketSlice:
+      type: object
+      required: [level, min, max, rate, taxableInBracket, taxAmount]
+      properties:
+        level: { type: integer }
+        min: { type: integer, format: int64 }
+        max: { type: [integer, "null"], format: int64 }
+        rate: { type: number }
+        taxableInBracket: { type: integer, format: int64 }
+        taxAmount: { type: integer, format: int64 }
+
+    InsuranceBreakdown:
+      type: object
+      required: [bhxhBase, bhytBase, bhtnBase, bhxh, bhyt, bhtn, total]
+      properties:
+        bhxhBase: { type: integer, format: int64 }
+        bhytBase: { type: integer, format: int64 }
+        bhtnBase: { type: integer, format: int64 }
+        bhxh: { type: integer, format: int64 }
+        bhyt: { type: integer, format: int64 }
+        bhtn: { type: integer, format: int64 }
+        total: { type: integer, format: int64 }
+
+    EmployerCostBreakdown:
+      type: object
+      required: [bhxh, bhyt, bhtn, unionFee, totalContributions, totalEmployerCost]
+      properties:
+        bhxh: { type: integer, format: int64 }
+        bhyt: { type: integer, format: int64 }
+        bhtn: { type: integer, format: int64 }
+        unionFee: { type: integer, format: int64 }
+        totalContributions: { type: integer, format: int64 }
+        totalEmployerCost: { type: integer, format: int64 }
+
+    PayrollCalculationRequest:
+      type: object
+      required: [grossSalary]
+      properties:
+        grossSalary: { type: integer, format: int64, minimum: 0 }
+        dependents: { type: integer, minimum: 0, maximum: 20, default: 0 }
+        region: { $ref: "#/components/schemas/RegionCode" }
+        insuranceMode: { $ref: "#/components/schemas/InsuranceMode" }
+        customInsuranceBase: { type: [integer, "null"], format: int64, minimum: 0 }
+        nonTaxableAllowance: { type: integer, format: int64, minimum: 0, default: 0 }
+
+    NetToGrossRequest:
+      type: object
+      required: [targetNet]
+      properties:
+        targetNet: { type: integer, format: int64, minimum: 0 }
+        dependents: { type: integer, minimum: 0, maximum: 20, default: 0 }
+        region: { $ref: "#/components/schemas/RegionCode" }
+        insuranceMode: { $ref: "#/components/schemas/InsuranceMode" }
+        customInsuranceBase: { type: [integer, "null"], format: int64, minimum: 0 }
+        nonTaxableAllowance: { type: integer, format: int64, minimum: 0, default: 0 }
+
+    PayrollCalculationResult:
+      type: object
+      required:
+        - grossSalary
+        - dependents
+        - region
+        - employeeInsurance
+        - pit2026
+        - net2026
+        - pit2025
+        - net2025
+        - monthlyTaxSaving
+        - annualTaxSaving
+        - employer
+      properties:
+        grossSalary: { type: integer, format: int64 }
+        nonTaxableAllowance: { type: integer, format: int64 }
+        dependents: { type: integer }
+        region: { $ref: "#/components/schemas/RegionCode" }
+        regionalMinWage: { type: integer, format: int64 }
+        bhtnCeiling: { type: integer, format: int64 }
+        bhxhBhytCeiling: { type: integer, format: int64 }
+        employeeInsurance: { $ref: "#/components/schemas/InsuranceBreakdown" }
+        incomeBeforeTax: { type: integer, format: int64 }
+        selfDeduction2026: { type: integer, format: int64 }
+        dependentDeduction2026: { type: integer, format: int64 }
+        totalDeduction2026: { type: integer, format: int64 }
+        taxableIncome2026: { type: integer, format: int64 }
+        pit2026: { type: integer, format: int64 }
+        pit2026Breakdown:
+          type: array
+          items: { $ref: "#/components/schemas/PitBracketSlice" }
+        net2026: { type: integer, format: int64 }
+        effectiveTaxRate2026: { type: number }
+        selfDeduction2025: { type: integer, format: int64 }
+        dependentDeduction2025: { type: integer, format: int64 }
+        totalDeduction2025: { type: integer, format: int64 }
+        taxableIncome2025: { type: integer, format: int64 }
+        pit2025: { type: integer, format: int64 }
+        pit2025Breakdown:
+          type: array
+          items: { $ref: "#/components/schemas/PitBracketSlice" }
+        net2025: { type: integer, format: int64 }
+        effectiveTaxRate2025: { type: number }
+        monthlyTaxSaving: { type: integer, format: int64 }
+        annualTaxSaving: { type: integer, format: int64 }
+        savingPercentVs2025: { type: number }
+        employer: { $ref: "#/components/schemas/EmployerCostBreakdown" }
+
+    BatchEmployeeInput:
+      type: object
+      required: [employeeCode, fullName, department, grossSalary]
+      properties:
+        employeeCode: { type: string }
+        fullName: { type: string }
+        department: { type: string }
+        grossSalary: { type: integer, format: int64, minimum: 0 }
+        dependents: { type: integer, minimum: 0, maximum: 20, default: 0 }
+        region: { $ref: "#/components/schemas/RegionCode" }
+        insuranceMode: { $ref: "#/components/schemas/InsuranceMode" }
+        customInsuranceBase: { type: [integer, "null"], format: int64 }
+        nonTaxableAllowance: { type: integer, format: int64, minimum: 0, default: 0 }
+
+    BatchPayrollRequest:
+      type: object
+      required: [payPeriod, employees]
+      properties:
+        payPeriod: { type: string, example: "2026-11" }
+        employees:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/BatchEmployeeInput" }
+
+    BatchPayrollSummary:
+      type: object
+      properties:
+        payPeriod: { type: string }
+        headcount: { type: integer }
+        totalGross: { type: integer, format: int64 }
+        totalEmployeeInsurance: { type: integer, format: int64 }
+        totalPit2026: { type: integer, format: int64 }
+        totalPit2025: { type: integer, format: int64 }
+        totalMonthlyTaxSaving: { type: integer, format: int64 }
+        totalAnnualTaxSaving: { type: integer, format: int64 }
+        totalNet2026: { type: integer, format: int64 }
+        totalEmployerBhxh: { type: integer, format: int64 }
+        totalEmployerBhyt: { type: integer, format: int64 }
+        totalEmployerBhtn: { type: integer, format: int64 }
+        totalEmployerUnionFee: { type: integer, format: int64 }
+        totalEmployerContributions: { type: integer, format: int64 }
+        totalEmployerCost: { type: integer, format: int64 }
+        departments:
+          type: array
+          items:
+            type: object
+            properties:
+              department: { type: string }
+              headcount: { type: integer }
+              totalGross: { type: integer, format: int64 }
+              totalNet2026: { type: integer, format: int64 }
+              totalPit2026: { type: integer, format: int64 }
+              totalEmployerContributions: { type: integer, format: int64 }
+              totalEmployerCost: { type: integer, format: int64 }
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              employeeCode: { type: string }
+              fullName: { type: string }
+              department: { type: string }
+              payroll: { $ref: "#/components/schemas/PayrollCalculationResult" }
+
+    CandidateProfile:
+      type: object
+      properties:
+        id: { type: string }
+        fullName: { type: string }
+        role: { type: string }
+        department: { type: string }
+        stage: { $ref: "#/components/schemas/AtsStage" }
+        expectedGross: { type: integer, format: int64 }
+        bandMinGross: { type: integer, format: int64 }
+        bandMaxGross: { type: integer, format: int64 }
+        region: { $ref: "#/components/schemas/RegionCode" }
+        dependents: { type: integer }
+
+    CandidateTransitionRequest:
+      type: object
+      required: [targetStage]
+      properties:
+        targetStage: { $ref: "#/components/schemas/AtsStage" }
+        currentStage: { $ref: "#/components/schemas/AtsStage" }
+        offerMode: { $ref: "#/components/schemas/OfferCalculationMode" }
+        offerGross: { type: [integer, "null"], format: int64, minimum: 0 }
+        targetNet: { type: [integer, "null"], format: int64, minimum: 0 }
+        dependents: { type: [integer, "null"], minimum: 0, maximum: 20 }
+        region: { $ref: "#/components/schemas/RegionCode" }
+        nonTaxableAllowance: { type: integer, format: int64, minimum: 0, default: 0 }
+        notes: { type: [string, "null"] }
+
+    CandidateTransitionResponse:
+      type: object
+      properties:
+        candidateId: { type: string }
+        fullName: { type: string }
+        role: { type: string }
+        previousStage: { $ref: "#/components/schemas/AtsStage" }
+        currentStage: { $ref: "#/components/schemas/AtsStage" }
+        allowedNextStages:
+          type: array
+          items: { $ref: "#/components/schemas/AtsStage" }
+        bandComplianceStatus:
+          type: string
+          enum: [below_band, within_band, above_band]
+        offerCompensation: { $ref: "#/components/schemas/PayrollCalculationResult" }
+        transitionedAtUtc: { type: string, format: date-time }
+
+    ProblemDetails:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }

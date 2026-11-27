@@ -1,0 +1,81 @@
+name: codahr-enterprise-v3
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: codahr-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-codahr}
+      POSTGRES_USER: ${POSTGRES_USER:-codahr}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codahr_dev_secret_2026}
+    ports:
+      - "5432:5432"
+    volumes:
+      - codahr_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-codahr} -d ${POSTGRES_DB:-codahr}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - codahr-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: codahr-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - codahr_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - codahr-net
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: codahr-api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-codahr};Username=${POSTGRES_USER:-codahr};Password=${POSTGRES_PASSWORD:-codahr_dev_secret_2026}
+      ConnectionStrings__Redis: redis:6379
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - codahr-net
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: codahr-web
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - api
+    networks:
+      - codahr-net
+
+volumes:
+  codahr_pgdata:
+  codahr_redisdata:
+
+networks:
+  codahr-net:
+    driver: bridge

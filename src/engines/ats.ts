@@ -1,4 +1,9 @@
-import { calculateGrossToNet, type RegionCode } from './payroll2026';
+import {
+  calculateGrossToNet,
+  solveNetToGross,
+  type PayrollResult,
+  type RegionCode,
+} from './payroll2026';
 
 export type AtsStageId =
   | 'applied'
@@ -115,6 +120,163 @@ export function moveCandidateStage(
       stage: getNextStage(candidate.stage, direction),
     };
   });
+}
+
+export function moveCandidateToStage(
+  candidates: Candidate[],
+  candidateId: string,
+  targetStage: AtsStageId
+): Candidate[] {
+  return candidates.map((candidate) => {
+    if (candidate.id !== candidateId) return candidate;
+    if (candidate.stage === targetStage) return candidate;
+    return {
+      ...candidate,
+      stage: targetStage,
+    };
+  });
+}
+
+export interface StageTransitionCheck {
+  allowed: boolean;
+  isSequential: boolean;
+  reason: string;
+}
+
+export function validateStageTransition(
+  from: AtsStageId,
+  to: AtsStageId
+): StageTransitionCheck {
+  if (from === to) {
+    return { allowed: false, isSequential: false, reason: 'Candidate is already in this stage.' };
+  }
+  const fromOrder = ATS_STAGES.find((s) => s.id === from)?.order ?? -1;
+  const toOrder = ATS_STAGES.find((s) => s.id === to)?.order ?? -1;
+  if (fromOrder < 0 || toOrder < 0) {
+    return { allowed: false, isSequential: false, reason: 'Unknown ATS stage.' };
+  }
+  const diff = toOrder - fromOrder;
+  const isSequential = Math.abs(diff) === 1;
+  if (from === 'hired') {
+    return {
+      allowed: false,
+      isSequential: false,
+      reason: 'Hired candidates are terminal and cannot regress to an earlier stage.',
+    };
+  }
+  if (diff > 1) {
+    return {
+      allowed: false,
+      isSequential: false,
+      reason: 'Strict pipeline policy requires advancing one hiring stage at a time.',
+    };
+  }
+  return { allowed: true, isSequential, reason: 'Valid stage transition.' };
+}
+
+export interface CandidateOfferPatch {
+  expectedGross?: number;
+  region?: RegionCode;
+  stage?: AtsStageId;
+  notes?: string;
+}
+
+export function updateCandidateOffer(
+  candidates: Candidate[],
+  candidateId: string,
+  patch: CandidateOfferPatch
+): Candidate[] {
+  return candidates.map((candidate) => {
+    if (candidate.id !== candidateId) return candidate;
+    return {
+      ...candidate,
+      expectedGross:
+        patch.expectedGross !== undefined
+          ? Math.max(0, Math.round(patch.expectedGross))
+          : candidate.expectedGross,
+      region: patch.region ?? candidate.region,
+      stage: patch.stage ?? candidate.stage,
+      notes: patch.notes !== undefined ? patch.notes.trim() : candidate.notes,
+    };
+  });
+}
+
+export interface OfferModelInput {
+  mode: 'gross_to_net' | 'net_to_gross';
+  amountVnd: number;
+  dependents: number;
+  region: RegionCode;
+  nonTaxableAllowance?: number;
+  signingBonusVnd?: number;
+  includeThirteenthMonth?: boolean;
+  salaryBand: SalaryBand;
+}
+
+export interface OfferModelResult {
+  payroll: PayrollResult;
+  bandValidation: { status: SalaryBandStatus; deltaVnd: number; deltaPct: number };
+  signingBonusVnd: number;
+  includeThirteenthMonth: boolean;
+  monthlyEmployerCost: number;
+  employerEffectiveOnCostPct: number;
+  annualBaseEmployerCost: number;
+  annualTotalEmployerCost: number;
+  annualCandidateNetEstimate: number;
+}
+
+export function modelCandidateOffer(input: OfferModelInput): OfferModelResult {
+  const safeAmount = Math.max(0, Math.round(input.amountVnd));
+  const safeDependents = Math.max(0, Math.min(10, Math.floor(input.dependents)));
+  const safeAllowance = Math.max(0, Math.round(input.nonTaxableAllowance ?? 0));
+  const signingBonusVnd = Math.max(0, Math.round(input.signingBonusVnd ?? 0));
+  const includeThirteenthMonth = Boolean(input.includeThirteenthMonth ?? true);
+
+  const payroll =
+    input.mode === 'gross_to_net'
+      ? calculateGrossToNet({
+          grossSalary: safeAmount,
+          dependents: safeDependents,
+          region: input.region,
+          nonTaxableAllowance: safeAllowance,
+        })
+      : solveNetToGross(safeAmount, {
+          dependents: safeDependents,
+          region: input.region,
+          nonTaxableAllowance: safeAllowance,
+        });
+
+  const bandValidation = validateSalaryBand(payroll.grossSalary, input.salaryBand);
+  const monthlyEmployerCost = payroll.employer.totalEmployerCost;
+  const employerEffectiveOnCostPct =
+    payroll.grossSalary > 0
+      ? (payroll.employer.totalContributions / payroll.grossSalary) * 100
+      : 0;
+
+  const annualBaseEmployerCost = monthlyEmployerCost * 12;
+  // 13th month bonus has no statutory BHXH/BHYT/BHTN contribution; signing bonus is one-time gross outlay
+  const thirteenthMonthCost = includeThirteenthMonth ? payroll.grossSalary : 0;
+  const annualTotalEmployerCost =
+    annualBaseEmployerCost + thirteenthMonthCost + signingBonusVnd;
+
+  // Approximate candidate annual net take-home (12 regular months + bonus net after marginal tax)
+  const regularAnnualNet = payroll.net2026 * 12;
+  const bonusGross = thirteenthMonthCost + signingBonusVnd;
+  const marginalEffectiveRate = Math.min(0.35, Math.max(0.05, payroll.effectiveTaxRate2026 / 100));
+  const bonusNetEstimate =
+    bonusGross > 0 ? Math.round(bonusGross * (1 - marginalEffectiveRate)) : 0;
+  const annualCandidateNetEstimate = regularAnnualNet + bonusNetEstimate;
+
+  return {
+    payroll,
+    bandValidation,
+    signingBonusVnd,
+    includeThirteenthMonth,
+    monthlyEmployerCost,
+    employerEffectiveOnCostPct,
+    annualBaseEmployerCost,
+    annualTotalEmployerCost,
+    annualCandidateNetEstimate,
+  };
 }
 
 export function addCandidate(candidates: Candidate[], draft: NewCandidateDraft): Candidate[] {

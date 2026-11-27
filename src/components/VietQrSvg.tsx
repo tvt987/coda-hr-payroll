@@ -8,7 +8,7 @@ interface VietQrSvgProps {
 
 /**
  * Renders a genuine scannable NAPAS 247 / EMVCo MBBank VietQR payload directly as crisp inline SVG <rect>
- * elements with zero external network image requests and zero innerHTML usage.
+ * elements with zero external network image requests and pure declarative React DOM rendering.
  */
 export function VietQrSvg({ payload, size = 216 }: VietQrSvgProps) {
   const matrix = useMemo(() => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import {
   loadEmployeesFromStorage,
   saveEmployeesToStorage,
@@ -21,6 +21,7 @@ import {
   CalculatorIcon,
   ClockIcon,
   CreditCardIcon,
+  GridHeatmapIcon,
   KanbanIcon,
   MoonIcon,
   ReceiptTaxIcon,
@@ -28,12 +29,37 @@ import {
   TableIcon,
 } from './components/Icons';
 import { PayrollCalculatorView } from './components/PayrollCalculatorView';
-import { PitFinalizationView } from './components/PitFinalizationView';
-import { BatchPayrollView } from './components/BatchPayrollView';
-import { KanbanAtsView } from './components/KanbanAtsView';
-import { AttendanceOtView } from './components/AttendanceOtView';
-import { PricingVietQrView } from './components/PricingVietQrView';
-import { PayslipModal, type PayslipTarget } from './components/PayslipModal';
+import type { PayslipTarget } from './components/PayslipPrintModal';
+
+// Code-split lazy workspace chunks & heavy modals
+const SalaryBandHeatmap = lazy(() => import('./components/SalaryBandHeatmap'));
+const AtsKanbanBoard = lazy(() => import('./components/AtsKanbanBoard'));
+const PayslipPrintModal = lazy(() => import('./components/PayslipPrintModal'));
+const PricingVietQrView = lazy(() => import('./components/PricingVietQrView'));
+const PitFinalizationView = lazy(() =>
+  import('./components/PitFinalizationView').then((m) => ({ default: m.PitFinalizationView }))
+);
+const BatchPayrollView = lazy(() =>
+  import('./components/BatchPayrollView').then((m) => ({ default: m.BatchPayrollView }))
+);
+const AttendanceOtView = lazy(() =>
+  import('./components/AttendanceOtView').then((m) => ({ default: m.AttendanceOtView }))
+);
+
+function WorkspaceSkeleton() {
+  return (
+    <div className="space-y-4 py-2" aria-busy="true" aria-label="Loading workspace module">
+      <div className="surface-card h-24 animate-pulse rounded-2xl" />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="surface-card h-20 animate-pulse rounded-xl" />
+        <div className="surface-card h-20 animate-pulse rounded-xl" />
+        <div className="surface-card h-20 animate-pulse rounded-xl" />
+        <div className="surface-card h-20 animate-pulse rounded-xl" />
+      </div>
+      <div className="surface-card h-64 animate-pulse rounded-2xl" />
+    </div>
+  );
+}
 
 export function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('payroll');
@@ -71,8 +97,9 @@ export function App() {
     badge?: number | string;
   }> = [
     { id: 'payroll', label: t.tabs.payroll, icon: CalculatorIcon },
-    { id: 'finalization', label: t.tabs.finalization, icon: ReceiptTaxIcon, badge: 'NEW' },
+    { id: 'finalization', label: t.tabs.finalization, icon: ReceiptTaxIcon },
     { id: 'batch', label: t.tabs.batch, icon: TableIcon, badge: employees.length },
+    { id: 'bands', label: t.tabs.bands, icon: GridHeatmapIcon, badge: 'NEW' },
     { id: 'ats', label: t.tabs.ats, icon: KanbanIcon, badge: candidates.length },
     { id: 'attendance', label: t.tabs.attendance, icon: ClockIcon },
     { id: 'pricing', label: t.tabs.pricing, icon: CreditCardIcon },
@@ -98,7 +125,7 @@ export function App() {
                     CodaHR
                   </span>
                   <span className="rounded bg-blue-700 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
-                    v2.0 PRO
+                    v3.0 ENT
                   </span>
                 </div>
                 <span className="hidden text-[11px] font-medium text-[var(--ink-muted)] sm:block">
@@ -110,7 +137,7 @@ export function App() {
             {/* Desktop Workspace Navigation */}
             <nav
               aria-label="Primary workspace navigation"
-              className="hidden items-center gap-1 rounded-xl bg-[var(--bg-elevated)] p-1 lg:flex"
+              className="hidden items-center gap-0.5 rounded-xl bg-[var(--bg-elevated)] p-1 xl:flex"
             >
               {navItems.map((item) => {
                 const Icon = item.icon;
@@ -121,7 +148,7 @@ export function App() {
                     type="button"
                     data-testid={`nav-${item.id}`}
                     onClick={() => setActiveTab(item.id)}
-                    className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition xl:px-3 ${
+                    className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
                       active
                         ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
                         : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
@@ -223,7 +250,7 @@ export function App() {
           </div>
 
           {/* Mobile / Tablet Navigation Bar */}
-          <div className="thin-scroll flex gap-1.5 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 lg:hidden">
+          <div className="thin-scroll flex gap-1.5 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 xl:hidden">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -260,36 +287,47 @@ export function App() {
             />
           )}
 
-          {activeTab === 'finalization' && (
-            <PitFinalizationView employees={employees} lang={lang} currency={currency} />
-          )}
+          <Suspense fallback={<WorkspaceSkeleton />}>
+            {activeTab === 'finalization' && (
+              <PitFinalizationView employees={employees} lang={lang} currency={currency} />
+            )}
 
-          {activeTab === 'batch' && (
-            <BatchPayrollView
-              employees={employees}
-              lang={lang}
-              currency={currency}
-              onChangeEmployees={setEmployees}
-              onOpenPayslip={setPayslipTarget}
-            />
-          )}
+            {activeTab === 'batch' && (
+              <BatchPayrollView
+                employees={employees}
+                lang={lang}
+                currency={currency}
+                onChangeEmployees={setEmployees}
+                onOpenPayslip={setPayslipTarget}
+              />
+            )}
 
-          {activeTab === 'ats' && (
-            <KanbanAtsView
-              candidates={candidates}
-              lang={lang}
-              currency={currency}
-              onChangeCandidates={setCandidates}
-            />
-          )}
+            {activeTab === 'bands' && (
+              <SalaryBandHeatmap
+                employees={employees}
+                lang={lang}
+                currency={currency}
+                onApplyMeritRaises={setEmployees}
+              />
+            )}
 
-          {activeTab === 'attendance' && (
-            <AttendanceOtView employees={employees} lang={lang} currency={currency} />
-          )}
+            {activeTab === 'ats' && (
+              <AtsKanbanBoard
+                candidates={candidates}
+                lang={lang}
+                currency={currency}
+                onChangeCandidates={setCandidates}
+              />
+            )}
 
-          {activeTab === 'pricing' && (
-            <PricingVietQrView lang={lang} currency={currency} />
-          )}
+            {activeTab === 'attendance' && (
+              <AttendanceOtView employees={employees} lang={lang} currency={currency} />
+            )}
+
+            {activeTab === 'pricing' && (
+              <PricingVietQrView lang={lang} currency={currency} />
+            )}
+          </Suspense>
         </main>
 
         {/* Compact Enterprise Footer */}
@@ -297,7 +335,7 @@ export function App() {
           <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 text-xs text-[var(--ink-muted)] sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
             <div className="flex items-center gap-2 font-semibold text-[var(--ink-secondary)]">
               <BrandLogoIcon className="h-5 w-5" />
-              <span>CodaHR v2.0 VIP PRO · Vietnam HRIS & Payroll</span>
+              <span>CodaHR v3.0 Enterprise · Vietnam HRIS, .NET 10 API & Payroll</span>
               <span className="text-[var(--ink-muted)]">·</span>
               <span>{t.footer.builtBy}</span>
             </div>
@@ -306,12 +344,16 @@ export function App() {
         </footer>
       </div>
 
-      {/* Printable Formal A4 Payslip Modal */}
-      <PayslipModal
-        target={payslipTarget}
-        lang={lang}
-        onClose={() => setPayslipTarget(null)}
-      />
+      {/* Lazy-Loaded Printable Formal A4 Payslip Modal */}
+      {payslipTarget && (
+        <Suspense fallback={null}>
+          <PayslipPrintModal
+            target={payslipTarget}
+            lang={lang}
+            onClose={() => setPayslipTarget(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

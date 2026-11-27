@@ -5,3 +5,10 @@ dist-ssr
 .DS_Store
 coverage
 .vitest
+
+# .NET 10 backend build artifacts
+backend/**/bin/
+backend/**/obj/
+backend/.vs/
+*.user
+*.suo

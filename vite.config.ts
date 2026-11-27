@@ -5,4 +5,26 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules/react-dom/') ||
+            id.includes('node_modules/scheduler/')
+          ) {
+            return 'react';
+          }
+          if (id.includes('node_modules/qrcode/')) {
+            return 'vietqr-vendor';
+          }
+          if (id.includes('/src/engines/') || id.includes('\\src\\engines\\')) {
+            return 'engines';
+          }
+          return undefined;
+        },
+      },
+    },
+  },
 });
