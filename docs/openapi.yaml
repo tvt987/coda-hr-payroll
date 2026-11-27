@@ -1,14 +1,13 @@
 openapi: 3.1.0
 info:
-  title: CodaHR Enterprise v3.0 — Vietnam 2026 Payroll & ATS API
-  version: 3.0.0
-  summary: Clean Architecture .NET 10 Minimal API for Vietnam Law No. 109/2025/QH15 Payroll, Batch Employer Cost & ATS Stage Transitions
+  title: CodaHR Enterprise v4.0 — Global EOR, 4-Year ESOP, Vietnam 2026 Payroll & ATS API
+  version: 4.0.0
+  summary: Clean Architecture .NET 10 Minimal API for Global EOR vs Local Entity vs B2B Cost Comparison, 4-Year ESOP Cliff Tax Simulation, Vietnam Law No. 109/2025/QH15 Payroll & ATS Transitions
   description: |
-    Production API powering CodaHR Enterprise v3.0. Implements Vietnam Personal Income Tax Law No. 109/2025/QH15
-    (5 progressive brackets, 15.5M VND self deduction, 6.2M VND dependent deduction), Decree No. 293/2025/ND-CP
-    regional minimum wages and 20x BHTN ceilings, 50.6M VND BHXH/BHYT caps, <= 1 VND binary-search Net->Gross
-    inverse solver, multi-employee batch payroll & 23.5% employer liability ledger, and strict ATS pipeline stage
-    state-machine transitions with integrated Offer Gross<->Net modeling.
+    Production API powering CodaHR Enterprise v4.0. Combines:
+    (1) Global EOR vs Local Entity vs Direct B2B Contractor statutory cost engine across Vietnam (HCMC), Singapore, Germany (Berlin), and United States (SF);
+    (2) 4-Year Startup Equity / ESOP 48-month vesting schedule & Month-12 25% cliff exit tax engine comparing Vietnam 0.1% Securities Transfer Tax vs US 20% Long-Term Capital Gains Tax;
+    (3) Vietnam Personal Income Tax Law No. 109/2025/QH15 (5 progressive brackets, 15.5M VND self / 6.2M VND dependent), Decree No. 293/2025/ND-CP regional ceilings, <= 1 VND binary-search Net->Gross inverse solver, multi-employee batch payroll & 23.5% employer liability ledger, and strict ATS stage state-machine transitions.
   contact:
     name: Truong Van Tinh — Solution Architect
     email: tinhkun102@gmail.com
@@ -25,6 +24,10 @@ tags:
     description: Service health and statutory constants
   - name: Payroll
     description: Vietnam 2026 Law No. 109/2025/QH15 Gross<->Net and Batch Payroll endpoints
+  - name: GlobalEOR
+    description: 4-country Global EOR ($599/mo) vs Local Entity vs Direct B2B Contractor statutory cost comparator
+  - name: Equity
+    description: 4-Year Startup ESOP vesting schedule (1-year 25% cliff) & VN 0.1% vs US 20% exit tax simulator
   - name: ATS
     description: Candidate pipeline stage state machine and Offer Compensation Modeler
 
@@ -51,7 +54,7 @@ paths:
                     example: CodaHr.Api
                   version:
                     type: string
-                    example: 3.0.0
+                    example: 4.0.0
                   runtime:
                     type: string
                     example: 10.0.4
@@ -254,6 +257,74 @@ paths:
                 $ref: "#/components/schemas/ProblemDetails"
         "404":
           description: Candidate not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /api/v1/global/eor-compare:
+    post:
+      tags: [GlobalEOR]
+      summary: Compare 4-jurisdiction employer statutory burden across Local Entity, Global EOR ($599/mo) & Direct B2B Contractor
+      operationId: compareGlobalEorCosts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GlobalEorCompareRequest"
+            examples:
+              seniorRemoteArchitect:
+                summary: Default 4-country Senior Remote Architect (US $180k vs VN $78k -> -62.1% B2B savings)
+                value:
+                  eorMonthlyFeeUsd: 599
+                  usHealthcareAnnualUsd: 12000
+                  headcount: 1
+      responses:
+        "200":
+          description: 4-country statutory cost breakdown (VN, SG, DE, US) and Vietnam B2B savings analysis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GlobalEorCompareResponse"
+        "400":
+          description: Invalid headcount, fee, healthcare, or salary override (RFC 7807 ProblemDetails)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /api/v1/equity/esop-schedule:
+    post:
+      tags: [Equity]
+      summary: Generate 48-month startup ESOP vesting schedule with 12-month 25% cliff and VN 0.1% vs US 20% exit tax comparison
+      operationId: generateEsopSchedule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EsopScheduleRequest"
+            examples:
+              standard4YearGrant:
+                summary: 60,000 options @ $1.00 strike, $2.50 409A FMV, 5x projected exit
+                value:
+                  optionGrantShares: 60000
+                  strikePriceUsd: 1.0
+                  current409AFmvUsd: 2.5
+                  exitMultiple: 5.0
+                  totalMonths: 48
+                  cliffMonths: 12
+                  selectedTaxRegime: VnSecuritiesTransfer
+      responses:
+        "200":
+          description: Full 49-point monthly vesting schedule (M0..M48), 4 annual milestones & VN vs US net payout delta
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EsopScheduleResponse"
+        "400":
+          description: Invalid option grant, strike/FMV, multiple, or cliff parameters (RFC 7807 ProblemDetails)
           content:
             application/problem+json:
               schema:
@@ -500,6 +571,184 @@ components:
           enum: [below_band, within_band, above_band]
         offerCompensation: { $ref: "#/components/schemas/PayrollCalculationResult" }
         transitionedAtUtc: { type: string, format: date-time }
+
+    JurisdictionCode:
+      type: string
+      enum: [VN, SG, DE, US]
+      description: Supported global hiring jurisdiction codes
+
+    EsopTaxRegime:
+      type: string
+      enum: [VnSecuritiesTransfer, UsLongTermCapitalGains]
+
+    GlobalEorCompareRequest:
+      type: object
+      properties:
+        salariesByJurisdiction:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 0
+            maximum: 5000000
+        eorMonthlyFeeUsd: { type: integer, format: int64, minimum: 0, maximum: 5000, default: 599 }
+        usHealthcareAnnualUsd: { type: integer, format: int64, minimum: 0, maximum: 100000, default: 12000 }
+        headcount: { type: integer, minimum: 1, maximum: 1000, default: 1 }
+
+    StatutoryContributionItem:
+      type: object
+      required: [code, label, rateLabel, amountUsd]
+      properties:
+        code: { type: string }
+        label: { type: string }
+        rateLabel: { type: string }
+        cappedAtUsd: { type: [integer, "null"], format: int64 }
+        amountUsd: { type: integer, format: int64 }
+
+    JurisdictionCostComparison:
+      type: object
+      properties:
+        code: { $ref: "#/components/schemas/JurisdictionCode" }
+        country: { type: string }
+        cityHub: { type: string }
+        annualBaseUsd: { type: integer, format: int64 }
+        annualBaseVnd: { type: integer, format: int64 }
+        statutoryItems:
+          type: array
+          items: { $ref: "#/components/schemas/StatutoryContributionItem" }
+        mandatoryEmployerBurdenUsd: { type: integer, format: int64 }
+        mandatoryEmployerBurdenPct: { type: number }
+        localEntityAnnualUsd: { type: integer, format: int64 }
+        localEntityAnnualVnd: { type: integer, format: int64 }
+        eorFeeAnnualUsd: { type: integer, format: int64 }
+        eorAnnualUsd: { type: integer, format: int64 }
+        eorAnnualVnd: { type: integer, format: int64 }
+        eorTotalBurdenPct: { type: number }
+        b2bContractorAnnualUsd: { type: integer, format: int64 }
+        b2bContractorAnnualVnd: { type: integer, format: int64 }
+        entitySetupCostUsd: { type: integer, format: int64 }
+        entityBreakEvenHeadcount: { type: integer }
+        teamLocalEntityAnnualUsd: { type: integer, format: int64 }
+        teamEorAnnualUsd: { type: integer, format: int64 }
+        teamB2bAnnualUsd: { type: integer, format: int64 }
+
+    SavingsComparisonMetric:
+      type: object
+      properties:
+        baselineCode: { $ref: "#/components/schemas/JurisdictionCode" }
+        baselineModel: { type: string, enum: [local_entity, eor] }
+        baselineAnnualUsd: { type: integer, format: int64 }
+        vietnamB2bAnnualUsd: { type: integer, format: int64 }
+        annualSavingsPerEngineerUsd: { type: integer, format: int64 }
+        annualSavingsPerEngineerVnd: { type: integer, format: int64 }
+        teamAnnualSavingsUsd: { type: integer, format: int64 }
+        teamAnnualSavingsVnd: { type: integer, format: int64 }
+        savingsPercent: { type: number }
+
+    GlobalEorCompareResponse:
+      type: object
+      properties:
+        headcount: { type: integer }
+        eorMonthlyFeeUsd: { type: integer, format: int64 }
+        eorAnnualFeePerSeatUsd: { type: integer, format: int64 }
+        usHealthcareAnnualUsd: { type: integer, format: int64 }
+        usdToVndRate: { type: integer, format: int64 }
+        jurisdictions:
+          type: array
+          items: { $ref: "#/components/schemas/JurisdictionCostComparison" }
+        vietnamB2bVsUsLocal: { $ref: "#/components/schemas/SavingsComparisonMetric" }
+        vietnamB2bVsUsEor: { $ref: "#/components/schemas/SavingsComparisonMetric" }
+        vietnamB2bVsDeLocal: { $ref: "#/components/schemas/SavingsComparisonMetric" }
+        vietnamB2bVsDeEor: { $ref: "#/components/schemas/SavingsComparisonMetric" }
+        vietnamB2bVsSgLocal: { $ref: "#/components/schemas/SavingsComparisonMetric" }
+        vietnamB2bVsVnEor: { $ref: "#/components/schemas/SavingsComparisonMetric" }
+
+    EsopScheduleRequest:
+      type: object
+      required: [optionGrantShares, strikePriceUsd, current409AFmvUsd, exitMultiple]
+      properties:
+        optionGrantShares: { type: integer, format: int64, minimum: 1, maximum: 10000000 }
+        strikePriceUsd: { type: number, minimum: 0 }
+        current409AFmvUsd: { type: number, exclusiveMinimum: 0 }
+        exitMultiple: { type: number, exclusiveMinimum: 0, maximum: 100 }
+        totalMonths: { type: integer, minimum: 12, maximum: 120, default: 48 }
+        cliffMonths: { type: integer, minimum: 0, maximum: 120, default: 12 }
+        selectedTaxRegime: { $ref: "#/components/schemas/EsopTaxRegime" }
+
+    EsopMonthlyPoint:
+      type: object
+      properties:
+        month: { type: integer }
+        isCliffMonth: { type: boolean }
+        newlyVestedShares: { type: integer, format: int64 }
+        cumulativeVestedShares: { type: integer, format: int64 }
+        vestedPercent: { type: number }
+        exerciseCostUsd: { type: number }
+        grossExitProceedsUsd: { type: number }
+        grossSpreadGainUsd: { type: number }
+        vnSecuritiesTaxUsd: { type: number }
+        vnNetExitPayoutUsd: { type: number }
+        usCapitalGainsTaxUsd: { type: number }
+        usNetExitPayoutUsd: { type: number }
+        selectedTaxUsd: { type: number }
+        selectedNetExitPayoutUsd: { type: number }
+        vnTaxAdvantageUsd: { type: number }
+
+    EsopMilestoneSummary:
+      type: object
+      properties:
+        year: { type: integer }
+        month: { type: integer }
+        label: { type: string }
+        cumulativeVestedShares: { type: integer, format: int64 }
+        vestedPercent: { type: number }
+        exerciseCostUsd: { type: number }
+        grossExitProceedsUsd: { type: number }
+        grossSpreadGainUsd: { type: number }
+        vnSecuritiesTaxUsd: { type: number }
+        vnNetExitPayoutUsd: { type: number }
+        usCapitalGainsTaxUsd: { type: number }
+        usNetExitPayoutUsd: { type: number }
+        vnTaxAdvantageUsd: { type: number }
+
+    EsopScheduleResponse:
+      type: object
+      properties:
+        optionGrantShares: { type: integer, format: int64 }
+        strikePriceUsd: { type: number }
+        current409AFmvUsd: { type: number }
+        exitMultiple: { type: number }
+        projectedExitSharePriceUsd: { type: number }
+        currentPaperSpreadPerShareUsd: { type: number }
+        exitSpreadPerShareUsd: { type: number }
+        isUnderwaterAtExit: { type: boolean }
+        totalMonths: { type: integer }
+        cliffMonths: { type: integer }
+        cliffUnlockShares: { type: integer, format: int64 }
+        monthlyPostCliffShares: { type: integer, format: int64 }
+        selectedTaxRegime: { $ref: "#/components/schemas/EsopTaxRegime" }
+        totalExerciseCostUsd: { type: number }
+        totalGrossExitProceedsUsd: { type: number }
+        totalGrossSpreadGainUsd: { type: number }
+        vnSecuritiesTaxRate: { type: number }
+        usCapitalGainsTaxRate: { type: number }
+        totalVnSecuritiesTaxUsd: { type: number }
+        totalVnNetExitPayoutUsd: { type: number }
+        totalVnNetExitPayoutVnd: { type: integer, format: int64 }
+        totalUsCapitalGainsTaxUsd: { type: number }
+        totalUsNetExitPayoutUsd: { type: number }
+        totalUsNetExitPayoutVnd: { type: integer, format: int64 }
+        selectedNetExitPayoutUsd: { type: number }
+        selectedNetExitPayoutVnd: { type: integer, format: int64 }
+        vnVsUsTaxSavingsUsd: { type: number }
+        vnVsUsTaxSavingsVnd: { type: integer, format: int64 }
+        annualizedNetEquityCompUsd: { type: number }
+        schedule:
+          type: array
+          items: { $ref: "#/components/schemas/EsopMonthlyPoint" }
+        milestones:
+          type: array
+          items: { $ref: "#/components/schemas/EsopMilestoneSummary" }
 
     ProblemDetails:
       type: object

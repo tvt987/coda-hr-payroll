@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using CodaHr.Api.Services;
 using CodaHr.Domain.Ats;
+using CodaHr.Domain.Equity;
+using CodaHr.Domain.GlobalEor;
 using CodaHr.Domain.Payroll;
 using Microsoft.AspNetCore.Http.Json;
 
@@ -16,6 +18,8 @@ builder.Services.Configure<JsonOptions>(options =>
 builder.Services.AddProblemDetails();
 builder.Services.AddSingleton<IVietnamPayrollEngine, VietnamPayrollEngine>();
 builder.Services.AddSingleton<ICandidateRepository, InMemoryCandidateRepository>();
+builder.Services.AddSingleton<IGlobalEorEngine, GlobalEorEngine>();
+builder.Services.AddSingleton<IEsopVestingEngine, EsopVestingEngine>();
 
 var app = builder.Build();
 
@@ -31,7 +35,7 @@ app.MapGet("/health", () => Results.Ok(new
 {
     status = "healthy",
     service = "CodaHr.Api",
-    version = "3.0.0",
+    version = "4.0.0",
     runtime = Environment.Version.ToString(),
     lawVersion = VietnamPayrollConstants.LawVersion,
     timestampUtc = DateTimeOffset.UtcNow
@@ -241,6 +245,84 @@ app.MapPost("/api/v1/ats/candidates/{id}/transition", (
         TransitionedAtUtc: DateTimeOffset.UtcNow);
 
     return Results.Ok(response);
+});
+
+app.MapPost("/api/v1/global/eor-compare", (GlobalEorCompareRequest request, IGlobalEorEngine engine) =>
+{
+    if (request.Headcount < 1 || request.Headcount > 1_000)
+    {
+        return Results.Problem(
+            title: "Invalid global EOR headcount",
+            detail: "Headcount must be between 1 and 1,000 engineers.",
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    if (request.EorMonthlyFeeUsd < 0 || request.EorMonthlyFeeUsd > 5_000)
+    {
+        return Results.Problem(
+            title: "Invalid EOR monthly fee",
+            detail: "EorMonthlyFeeUsd must be between 0 and 5,000 USD.",
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    if (request.UsHealthcareAnnualUsd < 0 || request.UsHealthcareAnnualUsd > 100_000)
+    {
+        return Results.Problem(
+            title: "Invalid US healthcare benefit amount",
+            detail: "UsHealthcareAnnualUsd must be between 0 and 100,000 USD.",
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    if (request.SalariesByJurisdiction is not null &&
+        request.SalariesByJurisdiction.Values.Any(v => v < 0 || v > 5_000_000))
+    {
+        return Results.Problem(
+            title: "Invalid jurisdiction salary override",
+            detail: "All jurisdiction annual salaries must be between 0 and 5,000,000 USD.",
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    var comparison = engine.Compare(request);
+    return Results.Ok(comparison);
+});
+
+app.MapPost("/api/v1/equity/esop-schedule", (EsopScheduleRequest request, IEsopVestingEngine engine) =>
+{
+    if (request.OptionGrantShares <= 0 || request.OptionGrantShares > 10_000_000)
+    {
+        return Results.Problem(
+            title: "Invalid option grant size",
+            detail: "OptionGrantShares must be between 1 and 10,000,000 shares.",
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    if (request.StrikePriceUsd < 0m || request.Current409AFmvUsd <= 0m)
+    {
+        return Results.Problem(
+            title: "Invalid strike or 409A FMV valuation",
+            detail: "StrikePriceUsd must be >= 0 and Current409AFmvUsd must be > 0.",
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    if (request.ExitMultiple <= 0m || request.ExitMultiple > 100m)
+    {
+        return Results.Problem(
+            title: "Invalid exit multiple",
+            detail: "ExitMultiple must be greater than 0 and <= 100.",
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    if (request.TotalMonths < 12 || request.TotalMonths > 120 ||
+        request.CliffMonths < 0 || request.CliffMonths > request.TotalMonths)
+    {
+        return Results.Problem(
+            title: "Invalid vesting schedule parameters",
+            detail: "TotalMonths must be in [12..120] and CliffMonths must be in [0..TotalMonths].",
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    var schedule = engine.GenerateSchedule(request);
+    return Results.Ok(schedule);
 });
 
 app.Run();

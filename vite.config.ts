@@ -19,6 +19,12 @@ export default defineConfig({
           if (id.includes('node_modules/qrcode/')) {
             return 'vietqr-vendor';
           }
+          if (
+            id.includes('globalEorEngine') ||
+            id.includes('esopVestingEngine')
+          ) {
+            return 'global-eor-engines';
+          }
           if (id.includes('/src/engines/') || id.includes('\\src\\engines\\')) {
             return 'engines';
           }

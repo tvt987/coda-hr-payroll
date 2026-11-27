@@ -8,6 +8,7 @@ export type WorkspaceTab =
   | 'finalization'
   | 'batch'
   | 'bands'
+  | 'global'
   | 'ats'
   | 'attendance'
   | 'pricing';
@@ -56,15 +57,16 @@ export const COPY = {
       finalization: 'Quyết toán',
       batch: 'Bảng lương',
       bands: 'Dải lương',
+      global: 'EOR & ESOP',
       ats: 'Kanban ATS',
       attendance: 'Ca kíp & OT',
       pricing: 'Bảng giá',
     },
     hero: {
-      eyebrow: 'CODAHR v3.0 ENTERPRISE · .NET 10 API & LUẬT 109/2025/QH15',
-      title: 'Hạ tầng Tính lương, Quyết toán Thuế, Dải lương & ATS Việt Nam 2026',
+      eyebrow: 'CODAHR v4.0 ENTERPRISE · .NET 10 API · GLOBAL EOR & LUẬT 109/2025',
+      title: 'Hạ tầng Tính lương VN 2026, Global EOR Comparator, ESOP 4 Năm & ATS',
       subtitle:
-        'Biểu thuế 5 bậc mới (15.5tr / 6.2tr), Quyết toán TNCN & thưởng tháng 13, Heatmap Dải lương & Mô phỏng Tăng lương, Kanban ATS Kéo-Thả & Offer Modeler.',
+        'Biểu thuế 5 bậc mới (15.5tr / 6.2tr), Global EOR vs Local Entity vs B2B 4 quốc gia, ESOP Vesting Cliff 12 tháng, Heatmap Dải lương & Kanban ATS Kéo-Thả.',
       chip1Label: 'Giảm trừ gia cảnh 2026',
       chip1Val: '15.5tr / 6.2tr',
       chip2Label: 'Biểu thuế lũy tiến',
@@ -419,7 +421,7 @@ export const COPY = {
     footer: {
       builtBy: 'Phát triển bởi Trương Văn Tình · TVT Studio',
       disclaimer:
-        'CodaHR v3.0 Enterprise thực thi đầy đủ Luật Thuế TNCN số 109/2025/QH15 (5 bậc, giảm trừ 15.5tr/6.2tr), API .NET 10, Quyết toán TNCN năm, Heatmap Dải lương & NĐ 293/2025.',
+        'CodaHR v4.0 Enterprise thực thi đầy đủ Luật Thuế TNCN 109/2025/QH15, API .NET 10, Global EOR 4 quốc gia (VN/SG/DE/US), ESOP 4 năm & NĐ 293/2025.',
     },
   },
   en: {
@@ -428,17 +430,18 @@ export const COPY = {
     tabs: {
       payroll: '2026 Payroll',
       finalization: 'Annual PIT',
-      batch: 'Batch & Cost',
-      bands: 'Salary Bands',
-      ats: 'Kanban ATS',
+      batch: 'Batch',
+      bands: 'Bands',
+      global: 'Global EOR',
+      ats: 'ATS',
       attendance: 'Shifts & OT',
-      pricing: 'Pricing QR',
+      pricing: 'Pricing',
     },
     hero: {
-      eyebrow: 'CODAHR v3.0 ENTERPRISE · .NET 10 API & LAW NO. 109/2025/QH15',
-      title: 'Enterprise Vietnam Payroll, Salary Bands, Tax Finalization & ATS',
+      eyebrow: 'CODAHR v4.0 ENTERPRISE · .NET 10 API · GLOBAL EOR & LAW 109/2025',
+      title: 'Vietnam 2026 Payroll, Global EOR Comparator, 4-Yr ESOP Lab & ATS',
       subtitle:
-        'New 5-bracket PIT schedule (15.5M / 6.2M), Annual PIT Finalization & 13th-Month bonus, Org Salary Band Equity Heatmap & Merit Simulator, plus Drag-Drop Kanban ATS & Offer Modeler.',
+        'Law 109/2025 5-bracket PIT (15.5M / 6.2M), 4-country Global EOR vs Local Entity vs B2B comparator, 4-Year ESOP 1-Year Cliff tax simulator, Salary Band Heatmap & Kanban ATS.',
       chip1Label: '2026 Tax Deductions',
       chip1Val: '15.5M / 6.2M ₫',
       chip2Label: 'Progressive PIT',
@@ -793,7 +796,7 @@ export const COPY = {
     footer: {
       builtBy: 'Engineered by Truong Van Tinh · TVT Studio',
       disclaimer:
-        'CodaHR v3.0 Enterprise implements Vietnam Law No. 109/2025/QH15 (5 tiers, 15.5M/6.2M deductions), .NET 10 Payroll & ATS API, Org Salary Band Heatmap, Decree 293/2025 & Labor Code 2019.',
+        'CodaHR v4.0 Enterprise implements Vietnam Law No. 109/2025/QH15, .NET 10 Payroll/Global EOR/ESOP API, 4-Country EOR vs B2B Comparator, 4-Year ESOP Cliff Lab & Decree 293/2025.',
     },
   },
 } as const;

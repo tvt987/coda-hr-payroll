@@ -34,7 +34,7 @@ public sealed class PayrollAndAtsApiTests
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("healthy", body.GetProperty("status").GetString());
         Assert.Equal("CodaHr.Api", body.GetProperty("service").GetString());
-        Assert.Equal("3.0.0", body.GetProperty("version").GetString());
+        Assert.Equal("4.0.0", body.GetProperty("version").GetString());
         Assert.Contains("109/2025", body.GetProperty("lawVersion").GetString());
         Assert.Equal("nosniff", response.Headers.GetValues("X-Content-Type-Options").Single());
     }
