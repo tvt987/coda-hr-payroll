@@ -1,0 +1,303 @@
+import { useEffect, useState } from 'react';
+import {
+  DEFAULT_PAYROLL_EMPLOYEES,
+  type EmployeePayrollRecord,
+} from './engines/payroll2026';
+import {
+  loadCandidatesFromStorage,
+  saveCandidatesToStorage,
+  type Candidate,
+} from './engines/ats';
+import {
+  COPY,
+  type Currency,
+  type Lang,
+  type Theme,
+  type WorkspaceTab,
+} from './i18n/translations';
+import {
+  BrandLogoIcon,
+  CalculatorIcon,
+  ClockIcon,
+  CreditCardIcon,
+  KanbanIcon,
+  MoonIcon,
+  SunIcon,
+  TableIcon,
+} from './components/Icons';
+import { PayrollCalculatorView } from './components/PayrollCalculatorView';
+import { BatchPayrollView } from './components/BatchPayrollView';
+import { KanbanAtsView } from './components/KanbanAtsView';
+import { AttendanceOtView } from './components/AttendanceOtView';
+import { PricingVietQrView } from './components/PricingVietQrView';
+import { PayslipModal, type PayslipTarget } from './components/PayslipModal';
+
+export function App() {
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('payroll');
+  const [lang, setLang] = useState<Lang>('vi');
+  const [currency, setCurrency] = useState<Currency>('VND');
+  const [theme, setTheme] = useState<Theme>('light');
+  const [employees, setEmployees] = useState<EmployeePayrollRecord[]>(DEFAULT_PAYROLL_EMPLOYEES);
+  const [candidates, setCandidates] = useState<Candidate[]>(() => loadCandidatesFromStorage());
+  const [payslipTarget, setPayslipTarget] = useState<PayslipTarget | null>(null);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('lang', lang);
+  }, [lang]);
+
+  useEffect(() => {
+    saveCandidatesToStorage(candidates);
+  }, [candidates]);
+
+  const t = COPY[lang];
+
+  const navItems: Array<{
+    id: WorkspaceTab;
+    label: string;
+    icon: typeof CalculatorIcon;
+    badge?: number;
+  }> = [
+    { id: 'payroll', label: t.tabs.payroll, icon: CalculatorIcon },
+    { id: 'batch', label: t.tabs.batch, icon: TableIcon, badge: employees.length },
+    { id: 'ats', label: t.tabs.ats, icon: KanbanIcon, badge: candidates.length },
+    { id: 'attendance', label: t.tabs.attendance, icon: ClockIcon },
+    { id: 'pricing', label: t.tabs.pricing, icon: CreditCardIcon },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] transition-colors duration-200">
+      {/* Main Interactive Workspace (hidden when printing Formal A4 Payslip) */}
+      <div className="no-print flex min-h-screen flex-col">
+        {/* Sticky Top Navigation Bar */}
+        <header className="sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 backdrop-blur-md">
+          <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+            {/* Brand */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('payroll')}
+              className="flex shrink-0 cursor-pointer items-center gap-2.5 text-left"
+            >
+              <BrandLogoIcon className="h-8 w-8 shrink-0" />
+              <div className="leading-tight">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-sm font-extrabold tracking-tight text-[var(--ink-primary)]">
+                    CodaHR
+                  </span>
+                  <span className="rounded bg-blue-600/12 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:text-blue-400">
+                    VN 2026
+                  </span>
+                </div>
+                <span className="hidden text-[11px] font-medium text-[var(--ink-muted)] sm:block">
+                  {t.brandSubtitle}
+                </span>
+              </div>
+            </button>
+
+            {/* Desktop Workspace Navigation */}
+            <nav
+              aria-label="Primary workspace navigation"
+              className="hidden items-center gap-1 rounded-xl bg-[var(--bg-elevated)] p-1 lg:flex"
+            >
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`nav-${item.id}`}
+                    onClick={() => setActiveTab(item.id)}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                      active
+                        ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{item.label}</span>
+                    {item.badge !== undefined && (
+                      <span
+                        className={`font-mono-num rounded-md px-1.5 py-0.2 text-[10px] font-bold ${
+                          active
+                            ? 'bg-blue-600/12 text-blue-700 dark:text-blue-300'
+                            : 'bg-[var(--bg-surface)] text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Right Utility Controls: VI/EN, VND/USD, Light/Dark */}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {/* Language Switch */}
+              <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  data-testid="lang-vi"
+                  onClick={() => setLang('vi')}
+                  className={`cursor-pointer rounded-md px-2 py-1 transition ${
+                    lang === 'vi'
+                      ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
+                      : 'text-[var(--ink-muted)]'
+                  }`}
+                >
+                  VI
+                </button>
+                <button
+                  type="button"
+                  data-testid="lang-en"
+                  onClick={() => setLang('en')}
+                  className={`cursor-pointer rounded-md px-2 py-1 transition ${
+                    lang === 'en'
+                      ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
+                      : 'text-[var(--ink-muted)]'
+                  }`}
+                >
+                  EN
+                </button>
+              </div>
+
+              {/* Currency Switch */}
+              <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  data-testid="curr-vnd"
+                  onClick={() => setCurrency('VND')}
+                  className={`cursor-pointer rounded-md px-2 py-1 transition ${
+                    currency === 'VND'
+                      ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
+                      : 'text-[var(--ink-muted)]'
+                  }`}
+                >
+                  VNĐ
+                </button>
+                <button
+                  type="button"
+                  data-testid="curr-usd"
+                  onClick={() => setCurrency('USD')}
+                  className={`cursor-pointer rounded-md px-2 py-1 transition ${
+                    currency === 'USD'
+                      ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
+                      : 'text-[var(--ink-muted)]'
+                  }`}
+                >
+                  USD
+                </button>
+              </div>
+
+              {/* Theme Toggle */}
+              <button
+                type="button"
+                data-testid="theme-toggle"
+                onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+                aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+              >
+                {theme === 'light' ? (
+                  <MoonIcon className="h-4 w-4" />
+                ) : (
+                  <SunIcon className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile / Tablet Navigation Bar */}
+          <div className="thin-scroll flex gap-1.5 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 lg:hidden">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-testid={`mobile-nav-${item.id}`}
+                  onClick={() => setActiveTab(item.id)}
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                    active
+                      ? 'border-blue-600 bg-blue-600/10 text-blue-700 dark:text-blue-300'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{item.label}</span>
+                  {item.badge !== undefined && (
+                    <span className="font-mono-num text-[10px] opacity-80">({item.badge})</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </header>
+
+        {/* Main Workspace Canvas */}
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          {activeTab === 'payroll' && (
+            <PayrollCalculatorView
+              lang={lang}
+              currency={currency}
+              onOpenPayslip={setPayslipTarget}
+            />
+          )}
+
+          {activeTab === 'batch' && (
+            <BatchPayrollView
+              employees={employees}
+              lang={lang}
+              currency={currency}
+              onChangeEmployees={setEmployees}
+              onOpenPayslip={setPayslipTarget}
+            />
+          )}
+
+          {activeTab === 'ats' && (
+            <KanbanAtsView
+              candidates={candidates}
+              lang={lang}
+              currency={currency}
+              onChangeCandidates={setCandidates}
+            />
+          )}
+
+          {activeTab === 'attendance' && (
+            <AttendanceOtView lang={lang} currency={currency} />
+          )}
+
+          {activeTab === 'pricing' && (
+            <PricingVietQrView lang={lang} currency={currency} />
+          )}
+        </main>
+
+        {/* Compact Enterprise Footer */}
+        <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] py-5">
+          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 text-xs text-[var(--ink-muted)] sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+            <div className="flex items-center gap-2 font-semibold text-[var(--ink-secondary)]">
+              <BrandLogoIcon className="h-5 w-5" />
+              <span>CodaHR Vietnam Payroll & ATS Suite</span>
+              <span className="text-[var(--ink-muted)]">·</span>
+              <span>{t.footer.builtBy}</span>
+            </div>
+            <p className="max-w-xl text-[11px] leading-relaxed">{t.footer.disclaimer}</p>
+          </div>
+        </footer>
+      </div>
+
+      {/* Printable Formal A4 Payslip Modal */}
+      <PayslipModal
+        target={payslipTarget}
+        lang={lang}
+        onClose={() => setPayslipTarget(null)}
+      />
+    </div>
+  );
+}
+
+export default App;
