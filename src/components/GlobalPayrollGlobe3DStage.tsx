@@ -130,7 +130,7 @@ export default function GlobalPayrollGlobe3DStage({
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    container.innerHTML = '';
+    container.replaceChildren();
     container.appendChild(renderer.domElement);
 
     // Architectural daylight studio lighting
