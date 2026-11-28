@@ -332,3 +332,33 @@ export function TrendingUpIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function Cube3dIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
+      <path d="M12 2.5L20.5 7.25V16.75L12 21.5L3.5 16.75V7.25L12 2.5Z" />
+      <polyline points="3.5 7.25 12 12 20.5 7.25" />
+      <line x1="12" y1="12" x2="12" y2="21.5" />
+    </svg>
+  );
+}
+
+export function LayersStackIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
+      <polygon points="12 2.5 21 7.5 12 12.5 3 7.5 12 2.5" />
+      <polyline points="3 12.5 12 17.5 21 12.5" />
+      <polyline points="3 17 12 22 21 17" />
+    </svg>
+  );
+}
+
+export function CompassOrbitIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <ellipse cx="12" cy="12" rx="11" ry="4" transform="rotate(-24 12 12)" />
+      <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}

@@ -63,7 +63,7 @@ export const COPY = {
       pricing: 'Bảng giá',
     },
     hero: {
-      eyebrow: 'CODAHR v4.0 ENTERPRISE · .NET 10 API · GLOBAL EOR & LUẬT 109/2025',
+      eyebrow: 'CODAHR v5.0 ENTERPRISE · 3D GLOBAL PAYROLL GLOBE · .NET 10 & LUẬT 109/2025',
       title: 'Hạ tầng Tính lương VN 2026, Global EOR Comparator, ESOP 4 Năm & ATS',
       subtitle:
         'Biểu thuế 5 bậc mới (15.5tr / 6.2tr), Global EOR vs Local Entity vs B2B 4 quốc gia, ESOP Vesting Cliff 12 tháng, Heatmap Dải lương & Kanban ATS Kéo-Thả.',
@@ -421,7 +421,7 @@ export const COPY = {
     footer: {
       builtBy: 'Phát triển bởi Trương Văn Tình · TVT Studio',
       disclaimer:
-        'CodaHR v4.0 Enterprise thực thi đầy đủ Luật Thuế TNCN 109/2025/QH15, API .NET 10, Global EOR 4 quốc gia (VN/SG/DE/US), ESOP 4 năm & NĐ 293/2025.',
+        'CodaHR v5.0 Enterprise thực thi đầy đủ Luật Thuế TNCN 109/2025/QH15, 3D Global Payroll Globe, API .NET 10, Global EOR 6 hubs, ESOP 48 tháng & NĐ 293/2025.',
     },
   },
   en: {
@@ -438,7 +438,7 @@ export const COPY = {
       pricing: 'Pricing',
     },
     hero: {
-      eyebrow: 'CODAHR v4.0 ENTERPRISE · .NET 10 API · GLOBAL EOR & LAW 109/2025',
+      eyebrow: 'CODAHR v5.0 ENTERPRISE · 3D GLOBAL PAYROLL GLOBE · .NET 10 & LAW 109/2025',
       title: 'Vietnam 2026 Payroll, Global EOR Comparator, 4-Yr ESOP Lab & ATS',
       subtitle:
         'Law 109/2025 5-bracket PIT (15.5M / 6.2M), 4-country Global EOR vs Local Entity vs B2B comparator, 4-Year ESOP 1-Year Cliff tax simulator, Salary Band Heatmap & Kanban ATS.',

@@ -33,6 +33,7 @@ import { PayrollCalculatorView } from './components/PayrollCalculatorView';
 import type { PayslipTarget } from './components/PayslipPrintModal';
 
 // Code-split lazy workspace chunks & heavy modals
+const GlobalPayrollGlobe3DStage = lazy(() => import('./components/GlobalPayrollGlobe3DStage'));
 const GlobalEorLab = lazy(() => import('./components/GlobalEorLab'));
 const SalaryBandHeatmap = lazy(() => import('./components/SalaryBandHeatmap'));
 const AtsKanbanBoard = lazy(() => import('./components/AtsKanbanBoard'));
@@ -102,7 +103,7 @@ export function App() {
     { id: 'finalization', label: t.tabs.finalization, icon: ReceiptTaxIcon },
     { id: 'batch', label: t.tabs.batch, icon: TableIcon, badge: employees.length },
     { id: 'bands', label: t.tabs.bands, icon: GridHeatmapIcon },
-    { id: 'global', label: t.tabs.global, icon: GlobeIcon, badge: 'v4.0' },
+    { id: 'global', label: t.tabs.global, icon: GlobeIcon, badge: 'v5.0' },
     { id: 'ats', label: t.tabs.ats, icon: KanbanIcon, badge: candidates.length },
     { id: 'attendance', label: t.tabs.attendance, icon: ClockIcon },
     { id: 'pricing', label: t.tabs.pricing, icon: CreditCardIcon },
@@ -128,7 +129,7 @@ export function App() {
                     CodaHR
                   </span>
                   <span className="rounded bg-blue-700 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
-                    v4.0 ENT
+                    v5.0 3D
                   </span>
                 </div>
                 <span className="hidden text-[11px] font-medium text-[var(--ink-muted)] sm:block">
@@ -162,7 +163,7 @@ export function App() {
                     {item.badge !== undefined && (
                       <span
                         className={`font-mono-num rounded-md px-1.5 py-0.2 text-[9px] font-extrabold ${
-                          item.badge === 'v4.0'
+                          item.badge === 'v5.0'
                             ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
                             : active
                               ? 'bg-blue-600/12 text-blue-700 dark:text-blue-300'
@@ -283,11 +284,28 @@ export function App() {
         {/* Main Workspace Canvas */}
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
           {activeTab === 'payroll' && (
-            <PayrollCalculatorView
-              lang={lang}
-              currency={currency}
-              onOpenPayslip={setPayslipTarget}
-            />
+            <>
+              <Suspense
+                fallback={
+                  <div className="surface-card mb-6 flex h-[420px] items-center justify-center rounded-2xl font-mono-num text-xs text-[var(--ink-muted)]">
+                    {lang === 'vi'
+                      ? 'Đang khởi tạo 3D Global Payroll Globe & Tháp ESOP...'
+                      : 'Initializing 3D Global Payroll Globe & ESOP Monolith...'}
+                  </div>
+                }
+              >
+                <GlobalPayrollGlobe3DStage
+                  lang={lang}
+                  currency={currency}
+                  onJumpToGlobalLab={() => setActiveTab('global')}
+                />
+              </Suspense>
+              <PayrollCalculatorView
+                lang={lang}
+                currency={currency}
+                onOpenPayslip={setPayslipTarget}
+              />
+            </>
           )}
 
           <Suspense fallback={<WorkspaceSkeleton />}>
@@ -340,7 +358,7 @@ export function App() {
           <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 text-xs text-[var(--ink-muted)] sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
             <div className="flex items-center gap-2 font-semibold text-[var(--ink-secondary)]">
               <BrandLogoIcon className="h-5 w-5" />
-              <span>CodaHR v4.0 Enterprise · Global EOR, ESOP Lab, Vietnam HRIS & .NET 10 API</span>
+              <span>CodaHR v5.0 Enterprise · 3D Global Payroll Globe, ESOP Monolith, Vietnam HRIS & .NET 10 API</span>
               <span className="text-[var(--ink-muted)]">·</span>
               <span>{t.footer.builtBy}</span>
             </div>

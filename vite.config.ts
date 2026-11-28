@@ -16,6 +16,9 @@ export default defineConfig({
           ) {
             return 'react';
           }
+          if (id.includes('node_modules/three/')) {
+            return 'three';
+          }
           if (id.includes('node_modules/qrcode/')) {
             return 'vietqr-vendor';
           }
