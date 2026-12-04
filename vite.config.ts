@@ -9,26 +9,30 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/');
           if (
-            id.includes('node_modules/react/') ||
-            id.includes('node_modules/react-dom/') ||
-            id.includes('node_modules/scheduler/')
+            normalized.includes('/node_modules/react/') ||
+            normalized.includes('/node_modules/react-dom/') ||
+            normalized.includes('/node_modules/scheduler/')
           ) {
             return 'react';
           }
-          if (id.includes('node_modules/three/')) {
+          if (normalized.includes('/node_modules/three/')) {
             return 'three';
           }
-          if (id.includes('node_modules/qrcode/')) {
+          if (normalized.includes('/node_modules/qrcode/')) {
             return 'vietqr-vendor';
           }
+          if (normalized.includes('/src/i18n/')) {
+            return 'i18n';
+          }
           if (
-            id.includes('globalEorEngine') ||
-            id.includes('esopVestingEngine')
+            normalized.includes('globalEorEngine') ||
+            normalized.includes('esopVestingEngine')
           ) {
             return 'global-eor-engines';
           }
-          if (id.includes('/src/engines/') || id.includes('\\src\\engines\\')) {
+          if (normalized.includes('/src/engines/')) {
             return 'engines';
           }
           return undefined;

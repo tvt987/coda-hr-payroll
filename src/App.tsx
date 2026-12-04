@@ -29,10 +29,19 @@ import {
   SunIcon,
   TableIcon,
 } from './components/Icons';
-import { PayrollCalculatorView } from './components/PayrollCalculatorView';
+import { StudioShortcutLegend } from './components/StudioShortcutLegend';
+import {
+  STUDIO_EVENTS,
+  shouldIgnoreKeyboardEvent,
+} from './engines/studioRuntime';
 import type { PayslipTarget } from './components/PayslipPrintModal';
 
-// Code-split lazy workspace chunks & heavy modals
+// Code-split lazy workspace chunks & heavy modals for ultra-lean <40kB entry JS
+const PayrollCalculatorView = lazy(() =>
+  import('./components/PayrollCalculatorView').then((m) => ({
+    default: m.PayrollCalculatorView,
+  }))
+);
 const GlobalPayrollGlobe3DStage = lazy(() => import('./components/GlobalPayrollGlobe3DStage'));
 const GlobalEorLab = lazy(() => import('./components/GlobalEorLab'));
 const SalaryBandHeatmap = lazy(() => import('./components/SalaryBandHeatmap'));
@@ -74,6 +83,7 @@ export function App() {
   );
   const [candidates, setCandidates] = useState<Candidate[]>(() => loadCandidatesFromStorage());
   const [payslipTarget, setPayslipTarget] = useState<PayslipTarget | null>(null);
+  const [shortcutLegendOpen, setShortcutLegendOpen] = useState<boolean>(false);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -90,6 +100,62 @@ export function App() {
   useEffect(() => {
     saveCandidatesToStorage(candidates);
   }, [candidates]);
+
+  // Wave 9 VIP Pro Studio Global Keyboard Shortcuts
+  useEffect(() => {
+    const tabHotkeys: Record<string, WorkspaceTab> = {
+      '1': 'payroll',
+      '2': 'finalization',
+      '3': 'batch',
+      '4': 'bands',
+      '5': 'global',
+      '6': 'ats',
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShortcutLegendOpen((open) => (open ? false : open));
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        shouldIgnoreKeyboardEvent(
+          target,
+          e.key,
+          e.ctrlKey || e.metaKey || e.altKey
+        )
+      ) {
+        return;
+      }
+      if (e.key === '?') {
+        e.preventDefault();
+        setShortcutLegendOpen((open) => !open);
+        return;
+      }
+      const mappedTab = tabHotkeys[e.key];
+      if (mappedTab) {
+        e.preventDefault();
+        setActiveTab(mappedTab);
+        return;
+      }
+      if (e.code === 'Space' || e.key === ' ') {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent(STUDIO_EVENTS.toggleSim));
+        return;
+      }
+      const lower = e.key.toLowerCase();
+      if (lower === 'r') {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent(STUDIO_EVENTS.resetCamera));
+        return;
+      }
+      if (lower === 'l') {
+        e.preventDefault();
+        setLang((prev) => (prev === 'vi' ? 'en' : 'vi'));
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const t = COPY[lang];
 
@@ -236,6 +302,18 @@ export function App() {
                 </button>
               </div>
 
+              {/* Keyboard Shortcuts Legend Pill */}
+              <button
+                type="button"
+                data-testid="shortcut-legend-trigger"
+                onClick={() => setShortcutLegendOpen((prev) => !prev)}
+                aria-label={lang === 'vi' ? 'Phím tắt Studio (?)' : 'Studio keyboard shortcuts (?)'}
+                title={lang === 'vi' ? 'Phím tắt Studio (?)' : 'Studio shortcuts (?)'}
+                className="hidden h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono-num text-xs font-extrabold text-blue-700 transition hover:border-blue-500 sm:flex dark:text-blue-400"
+              >
+                ?
+              </button>
+
               {/* Theme Toggle */}
               <button
                 type="button"
@@ -300,11 +378,13 @@ export function App() {
                   onJumpToGlobalLab={() => setActiveTab('global')}
                 />
               </Suspense>
-              <PayrollCalculatorView
-                lang={lang}
-                currency={currency}
-                onOpenPayslip={setPayslipTarget}
-              />
+              <Suspense fallback={<WorkspaceSkeleton />}>
+                <PayrollCalculatorView
+                  lang={lang}
+                  currency={currency}
+                  onOpenPayslip={setPayslipTarget}
+                />
+              </Suspense>
             </>
           )}
 
@@ -366,6 +446,12 @@ export function App() {
           </div>
         </footer>
       </div>
+
+      <StudioShortcutLegend
+        open={shortcutLegendOpen}
+        lang={lang}
+        onClose={() => setShortcutLegendOpen(false)}
+      />
 
       {/* Lazy-Loaded Printable Formal A4 Payslip Modal */}
       {payslipTarget && (

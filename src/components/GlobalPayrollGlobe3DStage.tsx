@@ -15,6 +15,14 @@ import {
   type GlobeCameraMode,
   type PayrollEngagementMode,
 } from '../engines/globalPayroll3dEngine';
+import {
+  STUDIO_EVENTS,
+  clampFrameDelta,
+  createFpsTelemetryTracker,
+  createRafLifecycleController,
+  resolveMotionScale,
+  smoothExpAlpha,
+} from '../engines/studioRuntime';
 import type { Currency, Lang } from '../i18n/translations';
 import { Cube3dIcon, GlobeIcon, ShieldCheckIcon } from './Icons';
 
@@ -69,8 +77,15 @@ export default function GlobalPayrollGlobe3DStage({
   const [headcount, setHeadcount] = useState<number>(8);
   const [exitMultiple, setExitMultiple] = useState<EsopExitMultiple>(5);
   const [cameraMode, setCameraMode] = useState<GlobeCameraMode>('global_corridors');
+  const [simPaused, setSimPaused] = useState(false);
 
+  const stageRootRef = useRef<HTMLElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const simPausedRef = useRef(false);
+  const reducedMotionRef = useRef(false);
+  const fpsTextRef = useRef<HTMLSpanElement | null>(null);
+  const fpsDotRef = useRef<HTMLSpanElement | null>(null);
+  const resetOrbitRef = useRef<(() => void) | null>(null);
   const stateRef = useRef({
     activeHub,
     mode,
@@ -100,6 +115,16 @@ export default function GlobalPayrollGlobe3DStage({
       corridorEconomics: economics,
     };
   }, [activeHub, mode, exitMultiple, cameraMode, esop, economics]);
+
+  useEffect(() => {
+    simPausedRef.current = simPaused;
+    if (fpsTextRef.current && simPaused) {
+      fpsTextRef.current.textContent = lang === 'vi' ? 'TẠM DỪNG' : 'PAUSED';
+    }
+    if (fpsDotRef.current) {
+      fpsDotRef.current.style.backgroundColor = simPaused ? '#f59e0b' : '#10b981';
+    }
+  }, [simPaused, lang]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -400,31 +425,80 @@ export default function GlobalPayrollGlobe3DStage({
 
     let rafId = 0;
     let lastTime = performance.now();
+    let simElapsedSec = 0;
+    const lifecycle = createRafLifecycleController(!document.hidden, true);
+    const fpsTracker = createFpsTelemetryTracker(500);
+
+    // Respect OS prefers-reduced-motion dynamically
+    const motionMql =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    reducedMotionRef.current = motionMql ? motionMql.matches : false;
+    const handleReducedMotionChange = (ev: MediaQueryListEvent) => {
+      reducedMotionRef.current = ev.matches;
+    };
+    motionMql?.addEventListener?.('change', handleReducedMotionChange);
+
+    // Wire VIP Pro Studio Play/Pause (Space) & Reset Camera (R) hotkeys
+    resetOrbitRef.current = () => {
+      userDragRotX = 0;
+      userDragRotY = 0;
+      setCameraMode('global_corridors');
+    };
+    const handleStudioToggleSim = () => {
+      setSimPaused((prev) => !prev);
+    };
+    const handleStudioResetCam = () => {
+      resetOrbitRef.current?.();
+    };
+    window.addEventListener(STUDIO_EVENTS.toggleSim, handleStudioToggleSim);
+    window.addEventListener(STUDIO_EVENTS.resetCamera, handleStudioResetCam);
 
     const animate = (now: number) => {
+      if (!lifecycle.shouldRun()) {
+        rafId = 0;
+        return;
+      }
       rafId = window.requestAnimationFrame(animate);
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const rawFrameMs = now - lastTime;
+      const dt = clampFrameDelta(now, lastTime, 0.05);
       lastTime = now;
+      const motionScale = resolveMotionScale(reducedMotionRef.current, simPausedRef.current);
+      const simDt = dt * motionScale;
+      simElapsedSec += simDt;
+
+      // Throttled 500ms Live FPS / Frame-Time update via DOM ref (zero 60Hz React re-renders)
+      const fpsSnap = fpsTracker.recordFrame(rawFrameMs, now);
+      if (fpsSnap && fpsTextRef.current && !simPausedRef.current) {
+        fpsTextRef.current.textContent = reducedMotionRef.current
+          ? `${fpsSnap.label} · RM`
+          : fpsSnap.label;
+      }
 
       const cur = stateRef.current;
       const hubMeta = GLOBAL_ENGINEERING_HUBS[cur.activeHub];
       const baseRot = computeGlobeTargetRotation(hubMeta.lat, hubMeta.lon);
 
+      const rotAlpha = smoothExpAlpha(4.8, dt);
+      const camAlpha = smoothExpAlpha(4.6, dt);
+      const pillarAlpha = smoothExpAlpha(6.2, dt);
+
       const targetRotY = baseRot.rotY + userDragRotY;
       const targetRotX = Math.max(-0.9, Math.min(0.9, baseRot.rotX * 0.65 + userDragRotX));
-      globePivot.rotation.y += (targetRotY - globePivot.rotation.y) * Math.min(1, dt * 4.5);
-      globePivot.rotation.x += (targetRotX - globePivot.rotation.x) * Math.min(1, dt * 4.5);
+      globePivot.rotation.y += (targetRotY - globePivot.rotation.y) * rotAlpha;
+      globePivot.rotation.x += (targetRotX - globePivot.rotation.x) * rotAlpha;
 
-      // Update camera preset smoothly
+      // Update camera preset smoothly (frame-rate-independent exponential lerp)
       const preset = CAMERA_PRESETS[cur.cameraMode];
       desiredCamPos.set(...preset.pos);
       desiredCamTarget.set(...preset.target);
-      camera.position.lerp(desiredCamPos, Math.min(1, dt * 4.2));
-      camTarget.lerp(desiredCamTarget, Math.min(1, dt * 4.2));
+      camera.position.lerp(desiredCamPos, camAlpha);
+      camTarget.lerp(desiredCamTarget, camAlpha);
       camera.lookAt(camTarget);
 
       // Pulse hub halos
-      const pulse = 1 + Math.sin(now * 0.005) * 0.16;
+      const pulse = 1 + Math.sin(simElapsedSec * 5) * (reducedMotionRef.current ? 0.04 : 0.16);
       for (const [id, halo] of hubRingMap.entries()) {
         const isSelected = id === cur.activeHub;
         const scale = isSelected ? pulse * 1.45 : 0.92;
@@ -446,7 +520,7 @@ export default function GlobalPayrollGlobe3DStage({
         const corridor = corridors[ci];
         const isSelected = corridor.toHubId === cur.activeHub;
         for (let pi = 0; pi < PACKETS_PER_CORRIDOR; pi += 1) {
-          packetOffsets[idx] = (packetOffsets[idx] + dt * speed * (isSelected ? 1.25 : 0.72)) % 1;
+          packetOffsets[idx] = (packetOffsets[idx] + simDt * speed * (isSelected ? 1.25 : 0.72)) % 1;
           const pt = sampleCorridorPoint(corridor.points, packetOffsets[idx]);
           dummy.position.set(pt.x, pt.y, pt.z);
           const sc = isSelected ? 1.25 : 0.68;
@@ -473,10 +547,9 @@ export default function GlobalPayrollGlobe3DStage({
       for (let i = 0; i < 4; i += 1) {
         const target = pillars[i];
         const pm = pillarMeshes[i];
-        const k = Math.min(1, dt * 6);
-        pm.currentStrikeH += (target.strikeSegmentHeight3D - pm.currentStrikeH) * k;
-        pm.currentTaxH += (target.taxSegmentHeight3D - pm.currentTaxH) * k;
-        pm.currentNetH += (target.netSegmentHeight3D - pm.currentNetH) * k;
+        pm.currentStrikeH += (target.strikeSegmentHeight3D - pm.currentStrikeH) * pillarAlpha;
+        pm.currentTaxH += (target.taxSegmentHeight3D - pm.currentTaxH) * pillarAlpha;
+        pm.currentNetH += (target.netSegmentHeight3D - pm.currentNetH) * pillarAlpha;
 
         pm.strike.scale.y = Math.max(0.02, pm.currentStrikeH);
         pm.strike.position.y = pm.strike.scale.y / 2;
@@ -491,14 +564,80 @@ export default function GlobalPayrollGlobe3DStage({
       renderer.render(scene, camera);
     };
 
-    rafId = window.requestAnimationFrame(animate);
+    const startLoop = () => {
+      if (!lifecycle.shouldRun() || rafId !== 0) return;
+      lastTime = performance.now();
+      fpsTracker.reset(lastTime);
+      rafId = window.requestAnimationFrame(animate);
+    };
+
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (fpsTextRef.current && !lifecycle.shouldRun()) {
+        fpsTextRef.current.textContent = 'IDLE · 0% GPU';
+      }
+    };
+
+    const syncLoopState = () => {
+      if (lifecycle.shouldRun()) {
+        startLoop();
+      } else {
+        stopLoop();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      lifecycle.setTabVisible(!document.hidden);
+      syncLoopState();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    let intersectionObserver: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          lifecycle.setInViewport(entry.isIntersecting);
+          syncLoopState();
+        },
+        { threshold: 0.05 }
+      );
+      intersectionObserver.observe(stageRootRef.current ?? container);
+    }
+
+    syncLoopState();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      lifecycle.markDisposed();
+      stopLoop();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      intersectionObserver?.disconnect();
+      motionMql?.removeEventListener?.('change', handleReducedMotionChange);
+      window.removeEventListener(STUDIO_EVENTS.toggleSim, handleStudioToggleSim);
+      window.removeEventListener(STUDIO_EVENTS.resetCamera, handleStudioResetCam);
+      resetOrbitRef.current = null;
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      scene.traverse((obj) => {
+        if (
+          obj instanceof THREE.Mesh ||
+          obj instanceof THREE.Line ||
+          obj instanceof THREE.Points
+        ) {
+          obj.geometry?.dispose();
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach((m) => m.dispose());
+          } else {
+            obj.material?.dispose();
+          }
+        }
+      });
       globeGeo.dispose();
       globeMat.dispose();
       wireGeo.dispose();
@@ -524,6 +663,7 @@ export default function GlobalPayrollGlobe3DStage({
 
   return (
     <section
+      ref={stageRootRef}
       data-testid="codahr-3d-globe-stage"
       className="mb-6 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm"
     >
@@ -543,6 +683,38 @@ export default function GlobalPayrollGlobe3DStage({
               <span className="rounded bg-emerald-600/12 px-2 py-0.5 font-mono-num text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
                 THREE.JS 60FPS · v5.0
               </span>
+
+              {/* Wave 9 Throttled 500ms Live FPS / Frame-Time Telemetry Pill (Zero 60Hz Re-renders) */}
+              <div
+                data-testid="stage-fps-pill"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono-num text-[9.5px] font-bold text-[var(--ink-secondary)]"
+                title={lang === 'vi' ? 'Space: Dừng/Chạy · R: Đặt lại Camera' : 'Space: Pause/Play · R: Reset Camera'}
+              >
+                <span
+                  ref={fpsDotRef}
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: simPaused ? '#f59e0b' : '#10b981' }}
+                />
+                <span ref={fpsTextRef}>60 FPS · 16.7ms</span>
+                <button
+                  type="button"
+                  data-testid="stage-toggle-sim"
+                  onClick={() => setSimPaused((p) => !p)}
+                  aria-label={simPaused ? 'Resume 3D globe' : 'Pause 3D globe'}
+                  className="ml-0.5 cursor-pointer rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1 text-[8.5px] font-extrabold uppercase text-[var(--ink-primary)] transition hover:border-blue-600"
+                >
+                  {simPaused ? (lang === 'vi' ? 'Chạy' : 'Play') : (lang === 'vi' ? 'Dừng' : 'Pause')}
+                </button>
+                <button
+                  type="button"
+                  data-testid="stage-reset-camera"
+                  onClick={() => resetOrbitRef.current?.()}
+                  aria-label={lang === 'vi' ? 'Đặt lại camera 3D (R)' : 'Reset 3D camera (R)'}
+                  className="cursor-pointer rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1 text-[8.5px] font-extrabold uppercase text-blue-700 transition hover:border-blue-600 dark:text-blue-300"
+                >
+                  R
+                </button>
+              </div>
             </div>
             <p className="text-[11px] text-[var(--ink-muted)]">
               {lang === 'vi'
@@ -593,9 +765,25 @@ export default function GlobalPayrollGlobe3DStage({
 
           {/* Top-Left Live Corridor Pill */}
           <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
-            <span className="rounded-lg border border-slate-300/80 bg-white/92 px-2.5 py-1 font-mono-num text-[10px] font-bold text-slate-900 shadow-xs backdrop-blur-sm">
-              HQ US ➔ {GLOBAL_ENGINEERING_HUBS[activeHub].shortTag} ·{' '}
-              {mode === 'eor' ? 'EOR ($599 + 14%)' : 'DIRECT B2B (0% FEE)'}
+            <span className="inline-flex items-center gap-1 rounded-lg border border-slate-300/80 bg-white/92 px-2.5 py-1 font-mono-num text-[10px] font-bold text-slate-900 shadow-xs backdrop-blur-sm">
+              <span>HQ US</span>
+              <svg
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3 w-3 shrink-0 text-blue-700"
+                aria-hidden="true"
+              >
+                <path d="M3 8h10" />
+                <path d="m9 4 4 4-4 4" />
+              </svg>
+              <span>
+                {GLOBAL_ENGINEERING_HUBS[activeHub].shortTag} ·{' '}
+                {mode === 'eor' ? 'EOR ($599 + 14%)' : 'DIRECT B2B (0% FEE)'}
+              </span>
             </span>
             <span className="rounded-lg border border-emerald-500/35 bg-emerald-50/92 px-2.5 py-1 font-mono-num text-[10px] font-bold text-emerald-800 shadow-xs">
               ESOP {exitMultiple}x: {fmtUsd(esop.totalVnNetExercisedPayoutUsd)} (VN 0.1%)

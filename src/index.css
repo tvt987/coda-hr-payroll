@@ -19,6 +19,7 @@
   --accent-coral-soft: rgba(234, 88, 12, 0.1);
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.03);
   --shadow-elevated: 0 12px 32px rgba(15, 23, 42, 0.12);
+  --ease-silk: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-theme="dark"] {
@@ -45,6 +46,7 @@ html,
 body {
   margin: 0;
   padding: 0;
+  overscroll-behavior: contain;
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -62,6 +64,7 @@ body {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
+  transition: border-color 200ms var(--ease-silk), box-shadow 220ms var(--ease-silk);
 }
 
 .surface-elevated {
@@ -168,5 +171,29 @@ input[type="range"].coda-slider::-moz-range-thumb {
     color: #0f172a !important;
     max-height: none !important;
     overflow: visible !important;
+  }
+
+  main > section {
+    content-visibility: visible !important;
+  }
+}
+
+/* Wave 9 GPU Compositing & Below-the-Fold Paint Containment */
+main > section:not(:first-of-type) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 720px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
