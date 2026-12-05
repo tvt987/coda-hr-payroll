@@ -711,7 +711,7 @@ export function AtsKanbanBoard({
       {/* Offer Gross<->Net 2026 Compensation Modeler Modal */}
       {selectedOfferCandidate && offerModel && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
           role="dialog"
           aria-modal="true"
           data-testid="offer-modeler-modal"
@@ -1046,7 +1046,7 @@ export function AtsKanbanBoard({
       {/* Add Candidate Modal */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
           role="dialog"
           aria-modal="true"
         >

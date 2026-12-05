@@ -6,34 +6,37 @@ export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss()],
   build: {
+    chunkSizeWarningLimit: 750,
     rollupOptions: {
       output: {
         manualChunks(id) {
-          const normalized = id.replace(/\\/g, '/');
+          const n = id.split('\\').join('/');
           if (
-            normalized.includes('/node_modules/react/') ||
-            normalized.includes('/node_modules/react-dom/') ||
-            normalized.includes('/node_modules/scheduler/')
+            n.includes('/node_modules/react/') ||
+            n.includes('/node_modules/react-dom/') ||
+            n.includes('/node_modules/scheduler/')
           ) {
             return 'react';
           }
-          if (normalized.includes('/node_modules/three/')) {
-            return 'three';
-          }
-          if (normalized.includes('/node_modules/qrcode/')) {
-            return 'vietqr-vendor';
-          }
-          if (normalized.includes('/src/i18n/')) {
-            return 'i18n';
+          if (
+            n.includes('/node_modules/three/') ||
+            n.includes('/src/graphics/') ||
+            n.includes('/src/components/CompensationPavilion3DStage') ||
+            n.includes('/src/engines/payroll2026') ||
+            n.includes('/src/engines/esopVestingEngine') ||
+            n.includes('/src/engines/globalEorEngine') ||
+            n.includes('/src/engines/globalPayroll3dEngine') ||
+            n.includes('/src/engines/pricing') ||
+            n.includes('/src/i18n/')
+          ) {
+            return 'pavilion-stage';
           }
           if (
-            normalized.includes('globalEorEngine') ||
-            normalized.includes('esopVestingEngine')
+            n.includes('/node_modules/qrcode/') ||
+            n.includes('/src/components/') ||
+            n.includes('/src/engines/')
           ) {
-            return 'global-eor-engines';
-          }
-          if (normalized.includes('/src/engines/')) {
-            return 'engines';
+            return 'workbench-deep';
           }
           return undefined;
         },

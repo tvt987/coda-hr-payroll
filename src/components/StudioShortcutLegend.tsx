@@ -25,15 +25,15 @@ export function StudioShortcutLegend({
       keys: 'Space',
       desc:
         lang === 'vi'
-          ? 'Tạm dừng / chạy luồng dữ liệu địa cầu 3D & ESOP'
-          : 'Play / pause 3D Global Payroll Globe & ESOP streams',
+          ? 'Tạm dừng / chạy Đài Lương 3D & Thang ESOP'
+          : 'Play / pause 3D Compensation Pavilion & ESOP Escalator',
     },
     {
       keys: 'R',
       desc:
         lang === 'vi'
-          ? 'Đặt lại góc camera địa cầu 3D về Global Corridors'
-          : 'Smoothly reset 3D globe camera to Global Corridors',
+          ? 'Đặt lại góc camera Đài Lương 3D về Toàn cảnh'
+          : 'Reset 3D Pavilion camera to Overview',
     },
     {
       keys: 'L',
@@ -57,7 +57,7 @@ export function StudioShortcutLegend({
       aria-modal="false"
       aria-label={lang === 'vi' ? 'Phím tắt CodaHR Studio' : 'CodaHR Studio Keyboard Shortcuts'}
       data-testid="studio-shortcut-legend"
-      className="no-print fixed right-4 bottom-4 z-50 w-[min(92vw,380px)] rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 p-4 text-[var(--ink-primary)] shadow-2xl backdrop-blur-xl"
+      className="no-print fixed right-4 bottom-4 z-50 w-[min(92vw,380px)] rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 text-[var(--ink-primary)] shadow-2xl"
     >
       <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
         <div>

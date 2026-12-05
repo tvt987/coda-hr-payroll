@@ -26,7 +26,7 @@ export function PayslipModal({ target, lang, onClose }: PayslipModalProps) {
 
   return (
     <div
-      className="print-only-container fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+      className="print-only-container fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
       role="dialog"
       aria-modal="true"
       aria-label={t.title}

@@ -255,7 +255,7 @@ export function PayrollCalculatorView({
               <div>
                 <label
                   htmlFor="payroll-allowance-input"
-                  className="block truncate text-xs font-semibold text-[var(--ink-secondary)]"
+                  className="block text-xs leading-snug font-semibold text-[var(--ink-secondary)]"
                 >
                   {t.allowanceLabel}
                 </label>

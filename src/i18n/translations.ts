@@ -63,10 +63,10 @@ export const COPY = {
       pricing: 'Bảng giá',
     },
     hero: {
-      eyebrow: 'CODAHR v5.0 ENTERPRISE · 3D GLOBAL PAYROLL GLOBE · .NET 10 & LUẬT 109/2025',
-      title: 'Hạ tầng Tính lương VN 2026, Global EOR Comparator, ESOP 4 Năm & ATS',
+      eyebrow: 'CODAHR v6.0 DOANH NGHIỆP · ĐÀI KIẾN TRÚC LUẬT 109/2025 · .NET 10 & ESOP 48 THÁNG',
+      title: 'Hạ tầng Tính lương Việt Nam 2026, So sánh EOR Toàn cầu, Thang ESOP 4 Năm & ATS',
       subtitle:
-        'Biểu thuế 5 bậc mới (15.5tr / 6.2tr), Global EOR vs Local Entity vs B2B 4 quốc gia, ESOP Vesting Cliff 12 tháng, Heatmap Dải lương & Kanban ATS Kéo-Thả.',
+        'Biểu thuế 5 bậc mới (15.5tr / 6.2tr), EOR Toàn cầu vs Pháp nhân vs B2B, Thang quyền chọn ESOP 48 tháng, Bản đồ nhiệt Dải lương & Tuyển dụng ATS Kéo-Thả.',
       chip1Label: 'Giảm trừ gia cảnh 2026',
       chip1Val: '15.5tr / 6.2tr',
       chip2Label: 'Biểu thuế lũy tiến',
@@ -421,7 +421,7 @@ export const COPY = {
     footer: {
       builtBy: 'Phát triển bởi Trương Văn Tình · TVT Studio',
       disclaimer:
-        'CodaHR v5.0 Enterprise thực thi đầy đủ Luật Thuế TNCN 109/2025/QH15, 3D Global Payroll Globe, API .NET 10, Global EOR 6 hubs, ESOP 48 tháng & NĐ 293/2025.',
+        'CodaHR v6.0 Enterprise thực thi đầy đủ Luật Thuế TNCN 109/2025/QH15, Đài Lương 3D Pavilion, API .NET 10, Vòm EOR Toàn cầu, Thang ESOP 48 tháng & NĐ 293/2025.',
     },
   },
   en: {
@@ -438,10 +438,10 @@ export const COPY = {
       pricing: 'Pricing',
     },
     hero: {
-      eyebrow: 'CODAHR v5.0 ENTERPRISE · 3D GLOBAL PAYROLL GLOBE · .NET 10 & LAW 109/2025',
+      eyebrow: 'CODAHR v6.0 ENTERPRISE · 3D LAW 109/2025 PAVILION · .NET 10 & 48M ESOP',
       title: 'Vietnam 2026 Payroll, Global EOR Comparator, 4-Yr ESOP Lab & ATS',
       subtitle:
-        'Law 109/2025 5-bracket PIT (15.5M / 6.2M), 4-country Global EOR vs Local Entity vs B2B comparator, 4-Year ESOP 1-Year Cliff tax simulator, Salary Band Heatmap & Kanban ATS.',
+        'Law 109/2025 5-bracket PIT (15.5M / 6.2M), Global EOR vs Local Entity vs B2B comparator, 48-Month ESOP Cliff Escalator, Salary Band Heatmap & Kanban ATS.',
       chip1Label: '2026 Tax Deductions',
       chip1Val: '15.5M / 6.2M ₫',
       chip2Label: 'Progressive PIT',

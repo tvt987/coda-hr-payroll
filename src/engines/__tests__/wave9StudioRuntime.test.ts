@@ -86,9 +86,14 @@ describe('Wave 9 VIP Pro Ultra — CodaHR Studio Runtime & 60/120Hz Smoothness',
     expect(shouldIgnoreKeyboardEvent({ tagName: 'BODY' }, ' ', false)).toBe(false);
   });
 
-  it('enforces Wave 9 rAF visibilitychange + IntersectionObserver + reduced-motion + FPS pill in 3D stage', () => {
-    const stageEntry = Object.entries(SOURCE_MODULES).find(([file]) =>
+  it('enforces Wave 11/13 rAF visibilitychange + IntersectionObserver + fenceSync + ClientPerfTelemetryGuard in 3D Pavilion stage', () => {
+    const globeEntry = Object.entries(SOURCE_MODULES).find(([file]) =>
       file.endsWith('GlobalPayrollGlobe3DStage.tsx')
+    );
+    expect(globeEntry).toBeUndefined();
+
+    const stageEntry = Object.entries(SOURCE_MODULES).find(([file]) =>
+      file.endsWith('CompensationPavilion3DStage.tsx')
     );
     const stageSrc = stageEntry?.[1] ?? '';
     expect(stageSrc).toContain('visibilitychange');
@@ -96,17 +101,24 @@ describe('Wave 9 VIP Pro Ultra — CodaHR Studio Runtime & 60/120Hz Smoothness',
     expect(stageSrc).toContain('IntersectionObserver');
     expect(stageSrc).toContain('threshold: 0.05');
     expect(stageSrc).toContain('prefers-reduced-motion: reduce');
-    expect(stageSrc).toContain('createFpsTelemetryTracker(500)');
+    expect(stageSrc).toContain('ClientPerfTelemetryGuard');
+    expect(stageSrc).toContain('skipFirstN: 5');
+    expect(stageSrc).toContain('preserveDrawingBuffer: false');
+    expect(stageSrc).toContain('fenceSync');
     expect(stageSrc).toContain('stage-fps-pill');
-    expect(stageSrc).toContain('Math.min(window.devicePixelRatio || 1, 2)');
   });
 
-  it('enforces Wave 9 CSS smoothness rules & zero unsafe-eval CSP', async () => {
+  it('enforces Wave 11 CSS Rule 12 scroll hygiene, zero backdrop-blur & strict CSP', async () => {
     const css = await readTextAsset('../../index.css');
     expect(css).toContain('@media (prefers-reduced-motion: reduce)');
     expect(css).toContain('content-visibility: auto');
+    expect(css).toContain('overflow-x: clip');
     expect(css).toContain('overscroll-behavior: contain');
     expect(css).toContain('cubic-bezier(0.22, 1, 0.36, 1)');
+
+    for (const [file, content] of Object.entries(SOURCE_MODULES)) {
+      expect(content, `Disallowed backdrop-blur in ${file}`).not.toContain('backdrop-blur');
+    }
 
     const html = Object.values(INDEX_HTML_MODULES)[0] ?? '';
     expect(html).toContain('Content-Security-Policy');

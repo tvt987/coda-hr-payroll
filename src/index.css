@@ -42,17 +42,22 @@
   --shadow-elevated: 0 18px 42px rgba(0, 0, 0, 0.55);
 }
 
-html,
+html {
+  margin: 0;
+  padding: 0;
+  overflow-x: clip;
+  scroll-behavior: auto;
+}
+
 body {
   margin: 0;
   padding: 0;
-  overscroll-behavior: contain;
+  overflow-x: clip;
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
-  font-family: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "Be Vietnam Pro", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
 }
 
 .font-mono-num {
@@ -130,6 +135,10 @@ input[type="range"].coda-slider::-moz-range-thumb {
 
 .thin-scroll::-webkit-scrollbar-track {
   background: transparent;
+}
+
+.scroll-contain {
+  overscroll-behavior: contain;
 }
 
 /* ============================================================================

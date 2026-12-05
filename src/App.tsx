@@ -1,89 +1,33 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
-import {
-  loadEmployeesFromStorage,
-  saveEmployeesToStorage,
-  type EmployeePayrollRecord,
-} from './engines/payroll2026';
-import {
-  loadCandidatesFromStorage,
-  saveCandidatesToStorage,
-  type Candidate,
-} from './engines/ats';
-import {
-  COPY,
-  type Currency,
-  type Lang,
-  type Theme,
-  type WorkspaceTab,
-} from './i18n/translations';
-import {
-  BrandLogoIcon,
-  CalculatorIcon,
-  ClockIcon,
-  CreditCardIcon,
-  GlobeIcon,
-  GridHeatmapIcon,
-  KanbanIcon,
-  MoonIcon,
-  ReceiptTaxIcon,
-  SunIcon,
-  TableIcon,
-} from './components/Icons';
-import { StudioShortcutLegend } from './components/StudioShortcutLegend';
-import {
-  STUDIO_EVENTS,
-  shouldIgnoreKeyboardEvent,
-} from './engines/studioRuntime';
-import type { PayslipTarget } from './components/PayslipPrintModal';
+import type { Currency, Lang, Theme, WorkspaceTab } from './i18n/translations';
 
-// Code-split lazy workspace chunks & heavy modals for ultra-lean <40kB entry JS
-const PayrollCalculatorView = lazy(() =>
-  import('./components/PayrollCalculatorView').then((m) => ({
-    default: m.PayrollCalculatorView,
-  }))
+const CompensationPavilion3DStage = lazy(
+  () => import('./components/CompensationPavilion3DStage')
 );
-const GlobalPayrollGlobe3DStage = lazy(() => import('./components/GlobalPayrollGlobe3DStage'));
-const GlobalEorLab = lazy(() => import('./components/GlobalEorLab'));
-const SalaryBandHeatmap = lazy(() => import('./components/SalaryBandHeatmap'));
-const AtsKanbanBoard = lazy(() => import('./components/AtsKanbanBoard'));
-const PayslipPrintModal = lazy(() => import('./components/PayslipPrintModal'));
-const PricingVietQrView = lazy(() => import('./components/PricingVietQrView'));
-const PitFinalizationView = lazy(() =>
-  import('./components/PitFinalizationView').then((m) => ({ default: m.PitFinalizationView }))
-);
-const BatchPayrollView = lazy(() =>
-  import('./components/BatchPayrollView').then((m) => ({ default: m.BatchPayrollView }))
-);
-const AttendanceOtView = lazy(() =>
-  import('./components/AttendanceOtView').then((m) => ({ default: m.AttendanceOtView }))
-);
+const WorkbenchDeep = lazy(() => import('./components/WorkbenchDeep'));
 
-function WorkspaceSkeleton() {
-  return (
-    <div className="space-y-4 py-2" aria-busy="true" aria-label="Loading workspace module">
-      <div className="surface-card h-24 animate-pulse rounded-2xl" />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="surface-card h-20 animate-pulse rounded-xl" />
-        <div className="surface-card h-20 animate-pulse rounded-xl" />
-        <div className="surface-card h-20 animate-pulse rounded-xl" />
-        <div className="surface-card h-20 animate-pulse rounded-xl" />
-      </div>
-      <div className="surface-card h-64 animate-pulse rounded-2xl" />
-    </div>
-  );
-}
+const MASTHEAD_TABS: ReadonlyArray<{
+  id: WorkspaceTab;
+  en: string;
+  vi: string;
+}> = [
+  { id: 'payroll', en: '2026 Payroll', vi: 'Tính lương' },
+  { id: 'finalization', en: 'Annual PIT', vi: 'Quyết toán' },
+  { id: 'batch', en: 'Batch Ledger', vi: 'Bảng lương' },
+  { id: 'bands', en: 'Salary Bands', vi: 'Dải lương' },
+  { id: 'global', en: 'EOR & ESOP', vi: 'EOR & ESOP' },
+  { id: 'ats', en: 'Kanban ATS', vi: 'Kanban ATS' },
+  { id: 'attendance', en: 'Shifts & OT', vi: 'Ca kíp & OT' },
+  { id: 'pricing', en: 'VietQR Plans', vi: 'Bảng giá' },
+];
 
 export function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('payroll');
-  const [lang, setLang] = useState<Lang>('vi');
+  const [lang, setLang] = useState<Lang>('en');
   const [currency, setCurrency] = useState<Currency>('VND');
   const [theme, setTheme] = useState<Theme>('light');
-  const [employees, setEmployees] = useState<EmployeePayrollRecord[]>(() =>
-    loadEmployeesFromStorage()
-  );
-  const [candidates, setCandidates] = useState<Candidate[]>(() => loadCandidatesFromStorage());
-  const [payslipTarget, setPayslipTarget] = useState<PayslipTarget | null>(null);
   const [shortcutLegendOpen, setShortcutLegendOpen] = useState<boolean>(false);
+  const [deepMounted, setDeepMounted] = useState<boolean>(false);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -93,17 +37,17 @@ export function App() {
     document.documentElement.setAttribute('lang', lang);
   }, [lang]);
 
+  // Defer below-the-fold workbench-deep chunk by 80ms so T=0 fetches <= 3 JS chunks cleanly
   useEffect(() => {
-    saveEmployeesToStorage(employees);
-  }, [employees]);
+    const timer = window.setTimeout(() => {
+      setDeepMounted(true);
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, []);
 
+  // Studio Global Hotkeys (1-6 tabs, L language, ? shortcuts, Esc close)
   useEffect(() => {
-    saveCandidatesToStorage(candidates);
-  }, [candidates]);
-
-  // Wave 9 VIP Pro Studio Global Keyboard Shortcuts
-  useEffect(() => {
-    const tabHotkeys: Record<string, WorkspaceTab> = {
+    const hotkeys: Record<string, WorkspaceTab> = {
       '1': 'payroll',
       '2': 'finalization',
       '3': 'batch',
@@ -111,358 +55,263 @@ export function App() {
       '5': 'global',
       '6': 'ats',
     };
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setShortcutLegendOpen((open) => (open ? false : open));
+        setShortcutLegendOpen(false);
         return;
       }
-      const target = e.target as HTMLElement | null;
-      if (
-        shouldIgnoreKeyboardEvent(
-          target,
-          e.key,
-          e.ctrlKey || e.metaKey || e.altKey
-        )
-      ) {
-        return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tgt = e.target as HTMLElement | null;
+      if (tgt) {
+        const tag = tgt.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tgt.isContentEditable) {
+          return;
+        }
       }
       if (e.key === '?') {
         e.preventDefault();
-        setShortcutLegendOpen((open) => !open);
+        setDeepMounted(true);
+        setShortcutLegendOpen((prev) => !prev);
         return;
       }
-      const mappedTab = tabHotkeys[e.key];
-      if (mappedTab) {
+      if (hotkeys[e.key]) {
         e.preventDefault();
-        setActiveTab(mappedTab);
+        setDeepMounted(true);
+        setActiveTab(hotkeys[e.key]);
         return;
       }
-      if (e.code === 'Space' || e.key === ' ') {
-        e.preventDefault();
-        window.dispatchEvent(new CustomEvent(STUDIO_EVENTS.toggleSim));
-        return;
-      }
-      const lower = e.key.toLowerCase();
-      if (lower === 'r') {
-        e.preventDefault();
-        window.dispatchEvent(new CustomEvent(STUDIO_EVENTS.resetCamera));
-        return;
-      }
-      if (lower === 'l') {
+      if (e.key.toLowerCase() === 'l') {
         e.preventDefault();
         setLang((prev) => (prev === 'vi' ? 'en' : 'vi'));
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const t = COPY[lang];
+  const isVi = lang === 'vi';
 
-  const navItems: Array<{
-    id: WorkspaceTab;
-    label: string;
-    icon: typeof CalculatorIcon;
-    badge?: number | string;
-  }> = [
-    { id: 'payroll', label: t.tabs.payroll, icon: CalculatorIcon },
-    { id: 'finalization', label: t.tabs.finalization, icon: ReceiptTaxIcon },
-    { id: 'batch', label: t.tabs.batch, icon: TableIcon, badge: employees.length },
-    { id: 'bands', label: t.tabs.bands, icon: GridHeatmapIcon },
-    { id: 'global', label: t.tabs.global, icon: GlobeIcon, badge: 'v5.0' },
-    { id: 'ats', label: t.tabs.ats, icon: KanbanIcon, badge: candidates.length },
-    { id: 'attendance', label: t.tabs.attendance, icon: ClockIcon },
-    { id: 'pricing', label: t.tabs.pricing, icon: CreditCardIcon },
-  ];
+  const handleSelectTab = (tab: WorkspaceTab) => {
+    setDeepMounted(true);
+    setActiveTab(tab);
+  };
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] transition-colors duration-200">
-      {/* Main Interactive Workspace (hidden when printing Formal A4 Payslip) */}
-      <div className="no-print flex min-h-screen flex-col">
-        {/* Sticky Top Navigation Bar */}
-        <header className="sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 backdrop-blur-md">
-          <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
-            {/* Brand */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('payroll')}
-              className="flex shrink-0 cursor-pointer items-center gap-2.5 text-left"
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      {/* Slim <= 48px Scandinavian Enterprise Masthead (Rule 11 Crisp Opaque Fill) */}
+      <header className="no-print sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div className="mx-auto flex h-12 max-w-[1440px] items-center justify-between gap-2 px-3 sm:px-5">
+          {/* Brand Identity */}
+          <button
+            type="button"
+            onClick={() => handleSelectTab('payroll')}
+            className="flex shrink-0 cursor-pointer items-center gap-2 text-left"
+          >
+            <svg
+              viewBox="0 0 32 32"
+              fill="none"
+              className="h-7 w-7 shrink-0"
+              aria-hidden="true"
             >
-              <BrandLogoIcon className="h-8 w-8 shrink-0" />
-              <div className="leading-tight">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-extrabold tracking-tight text-[var(--ink-primary)]">
-                    CodaHR
-                  </span>
-                  <span className="rounded bg-blue-700 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
-                    v5.0 3D
-                  </span>
-                </div>
-                <span className="hidden text-[11px] font-medium text-[var(--ink-muted)] sm:block">
-                  {t.brandSubtitle}
-                </span>
-              </div>
-            </button>
-
-            {/* Desktop Workspace Navigation */}
-            <nav
-              aria-label="Primary workspace navigation"
-              className="hidden items-center gap-0.5 rounded-xl bg-[var(--bg-elevated)] p-1 xl:flex"
-            >
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={`nav-${item.id}`}
-                    onClick={() => setActiveTab(item.id)}
-                    className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                      active
-                        ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
-                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
-                    <span>{item.label}</span>
-                    {item.badge !== undefined && (
-                      <span
-                        className={`font-mono-num rounded-md px-1.5 py-0.2 text-[9px] font-extrabold ${
-                          item.badge === 'v5.0'
-                            ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
-                            : active
-                              ? 'bg-blue-600/12 text-blue-700 dark:text-blue-300'
-                              : 'bg-[var(--bg-surface)] text-[var(--ink-muted)]'
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-
-            {/* Right Utility Controls: VI/EN, VND/USD, Light/Dark */}
-            <div className="flex shrink-0 items-center gap-1.5">
-              {/* Language Switch */}
-              <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px] font-bold">
-                <button
-                  type="button"
-                  data-testid="lang-vi"
-                  onClick={() => setLang('vi')}
-                  className={`cursor-pointer rounded-md px-2 py-1 transition ${
-                    lang === 'vi'
-                      ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
-                      : 'text-[var(--ink-muted)]'
-                  }`}
-                >
-                  VI
-                </button>
-                <button
-                  type="button"
-                  data-testid="lang-en"
-                  onClick={() => setLang('en')}
-                  className={`cursor-pointer rounded-md px-2 py-1 transition ${
-                    lang === 'en'
-                      ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
-                      : 'text-[var(--ink-muted)]'
-                  }`}
-                >
-                  EN
-                </button>
-              </div>
-
-              {/* Currency Switch */}
-              <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px] font-bold">
-                <button
-                  type="button"
-                  data-testid="curr-vnd"
-                  onClick={() => setCurrency('VND')}
-                  className={`cursor-pointer rounded-md px-2 py-1 transition ${
-                    currency === 'VND'
-                      ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
-                      : 'text-[var(--ink-muted)]'
-                  }`}
-                >
-                  VNĐ
-                </button>
-                <button
-                  type="button"
-                  data-testid="curr-usd"
-                  onClick={() => setCurrency('USD')}
-                  className={`cursor-pointer rounded-md px-2 py-1 transition ${
-                    currency === 'USD'
-                      ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
-                      : 'text-[var(--ink-muted)]'
-                  }`}
-                >
-                  USD
-                </button>
-              </div>
-
-              {/* Keyboard Shortcuts Legend Pill */}
-              <button
-                type="button"
-                data-testid="shortcut-legend-trigger"
-                onClick={() => setShortcutLegendOpen((prev) => !prev)}
-                aria-label={lang === 'vi' ? 'Phím tắt Studio (?)' : 'Studio keyboard shortcuts (?)'}
-                title={lang === 'vi' ? 'Phím tắt Studio (?)' : 'Studio shortcuts (?)'}
-                className="hidden h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono-num text-xs font-extrabold text-blue-700 transition hover:border-blue-500 sm:flex dark:text-blue-400"
-              >
-                ?
-              </button>
-
-              {/* Theme Toggle */}
-              <button
-                type="button"
-                data-testid="theme-toggle"
-                onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
-                aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
-              >
-                {theme === 'light' ? (
-                  <MoonIcon className="h-4 w-4" />
-                ) : (
-                  <SunIcon className="h-4 w-4" />
-                )}
-              </button>
+              <rect width="32" height="32" rx="8" fill="#1D4ED8" />
+              <path d="M9 10.5h14v3.4H12.6v3.2H21v3.4H9V10.5Z" fill="#FFFFFF" />
+              <circle cx="22.8" cy="20.5" r="2.6" fill="#10B981" />
+            </svg>
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm font-extrabold tracking-tight text-[var(--ink-primary)]">
+                CodaHR
+              </span>
+              <span className="rounded bg-blue-700 px-1.5 py-0.5 font-mono-num text-[10px] font-extrabold text-white">
+                v6.0
+              </span>
+              <span className="hidden text-[11px] font-semibold text-[var(--ink-muted)] 2xl:inline">
+                {isVi ? 'Luật 109/2025 · .NET 10' : 'Law 109/2025 · .NET 10'}
+              </span>
             </div>
-          </div>
+          </button>
 
-          {/* Mobile / Tablet Navigation Bar */}
-          <div className="thin-scroll flex gap-1.5 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 xl:hidden">
-            {navItems.map((item) => {
-              const Icon = item.icon;
+          {/* Desktop Navigation Tabs (Zero Ellipsis) */}
+          <nav
+            aria-label="Primary workspace navigation"
+            className="hidden min-w-0 items-center gap-0.5 rounded-lg bg-[var(--bg-elevated)] p-0.5 xl:flex"
+          >
+            {MASTHEAD_TABS.map((item) => {
               const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  data-testid={`mobile-nav-${item.id}`}
-                  onClick={() => setActiveTab(item.id)}
-                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                  data-testid={`nav-${item.id}`}
+                  onClick={() => handleSelectTab(item.id)}
+                  className={`cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1 text-[11.5px] font-bold transition ${
                     active
-                      ? 'border-blue-600 bg-blue-600/10 text-blue-700 dark:text-blue-300'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
+                      ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{item.label}</span>
-                  {item.badge !== undefined && (
-                    <span className="font-mono-num text-[10px] opacity-80">({item.badge})</span>
-                  )}
+                  {isVi ? item.vi : item.en}
                 </button>
               );
             })}
-          </div>
-        </header>
+          </nav>
 
-        {/* Main Workspace Canvas */}
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          {activeTab === 'payroll' && (
-            <>
-              <Suspense
-                fallback={
-                  <div className="surface-card mb-6 flex h-[420px] items-center justify-center rounded-2xl font-mono-num text-xs text-[var(--ink-muted)]">
-                    {lang === 'vi'
-                      ? 'Đang khởi tạo 3D Global Payroll Globe & Tháp ESOP...'
-                      : 'Initializing 3D Global Payroll Globe & ESOP Monolith...'}
-                  </div>
-                }
+          {/* Right Utility Controls: EN/VI, VND/USD, Shortcuts, Theme */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[10.5px] font-extrabold">
+              <button
+                type="button"
+                data-testid="lang-en"
+                onClick={() => setLang('en')}
+                className={`cursor-pointer rounded px-1.5 py-0.5 transition ${
+                  lang === 'en'
+                    ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
+                    : 'text-[var(--ink-muted)]'
+                }`}
               >
-                <GlobalPayrollGlobe3DStage
-                  lang={lang}
-                  currency={currency}
-                  onJumpToGlobalLab={() => setActiveTab('global')}
-                />
-              </Suspense>
-              <Suspense fallback={<WorkspaceSkeleton />}>
-                <PayrollCalculatorView
-                  lang={lang}
-                  currency={currency}
-                  onOpenPayslip={setPayslipTarget}
-                />
-              </Suspense>
-            </>
-          )}
-
-          <Suspense fallback={<WorkspaceSkeleton />}>
-            {activeTab === 'finalization' && (
-              <PitFinalizationView employees={employees} lang={lang} currency={currency} />
-            )}
-
-            {activeTab === 'batch' && (
-              <BatchPayrollView
-                employees={employees}
-                lang={lang}
-                currency={currency}
-                onChangeEmployees={setEmployees}
-                onOpenPayslip={setPayslipTarget}
-              />
-            )}
-
-            {activeTab === 'bands' && (
-              <SalaryBandHeatmap
-                employees={employees}
-                lang={lang}
-                currency={currency}
-                onApplyMeritRaises={setEmployees}
-              />
-            )}
-
-            {activeTab === 'global' && <GlobalEorLab lang={lang} currency={currency} />}
-
-            {activeTab === 'ats' && (
-              <AtsKanbanBoard
-                candidates={candidates}
-                lang={lang}
-                currency={currency}
-                onChangeCandidates={setCandidates}
-              />
-            )}
-
-            {activeTab === 'attendance' && (
-              <AttendanceOtView employees={employees} lang={lang} currency={currency} />
-            )}
-
-            {activeTab === 'pricing' && (
-              <PricingVietQrView lang={lang} currency={currency} />
-            )}
-          </Suspense>
-        </main>
-
-        {/* Compact Enterprise Footer */}
-        <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] py-5">
-          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 text-xs text-[var(--ink-muted)] sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-            <div className="flex items-center gap-2 font-semibold text-[var(--ink-secondary)]">
-              <BrandLogoIcon className="h-5 w-5" />
-              <span>CodaHR v5.0 Enterprise · 3D Global Payroll Globe, ESOP Monolith, Vietnam HRIS & .NET 10 API</span>
-              <span className="text-[var(--ink-muted)]">·</span>
-              <span>{t.footer.builtBy}</span>
+                EN
+              </button>
+              <button
+                type="button"
+                data-testid="lang-vi"
+                onClick={() => setLang('vi')}
+                className={`cursor-pointer rounded px-1.5 py-0.5 transition ${
+                  lang === 'vi'
+                    ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
+                    : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                VI
+              </button>
             </div>
-            <p className="max-w-xl text-[11px] leading-relaxed">{t.footer.disclaimer}</p>
+
+            <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[10.5px] font-extrabold">
+              <button
+                type="button"
+                data-testid="curr-vnd"
+                onClick={() => setCurrency('VND')}
+                className={`cursor-pointer rounded px-1.5 py-0.5 transition ${
+                  currency === 'VND'
+                    ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
+                    : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                VND
+              </button>
+              <button
+                type="button"
+                data-testid="curr-usd"
+                onClick={() => setCurrency('USD')}
+                className={`cursor-pointer rounded px-1.5 py-0.5 transition ${
+                  currency === 'USD'
+                    ? 'bg-[var(--bg-surface)] text-blue-700 shadow-2xs dark:text-blue-400'
+                    : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                USD
+              </button>
+            </div>
+
+            <button
+              type="button"
+              data-testid="shortcut-legend-trigger"
+              onClick={() => {
+                setDeepMounted(true);
+                setShortcutLegendOpen((prev) => !prev);
+              }}
+              aria-label={isVi ? 'Phím tắt Studio' : 'Studio keyboard shortcuts'}
+              className="hidden h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-mono-num text-xs font-extrabold text-blue-700 sm:flex dark:text-blue-400"
+            >
+              ?
+            </button>
+
+            <button
+              type="button"
+              data-testid="theme-toggle"
+              onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+              aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            >
+              {theme === 'light' ? (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-3.5 w-3.5" aria-hidden="true">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-3.5 w-3.5" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+              )}
+            </button>
           </div>
-        </footer>
-      </div>
+        </div>
 
-      <StudioShortcutLegend
-        open={shortcutLegendOpen}
-        lang={lang}
-        onClose={() => setShortcutLegendOpen(false)}
-      />
+        {/* Mobile / Tablet Compact Scrollable Navigation */}
+        <div className="thin-scroll flex max-w-full gap-1.5 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 xl:hidden">
+          {MASTHEAD_TABS.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`mobile-nav-${item.id}`}
+                onClick={() => handleSelectTab(item.id)}
+                className={`shrink-0 cursor-pointer whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-bold transition ${
+                  active
+                    ? 'border-blue-600 bg-blue-600/10 text-blue-700 dark:text-blue-300'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
+                }`}
+              >
+                {isVi ? item.vi : item.en}
+              </button>
+            );
+          })}
+        </div>
+      </header>
 
-      {/* Lazy-Loaded Printable Formal A4 Payslip Modal */}
-      {payslipTarget && (
-        <Suspense fallback={null}>
-          <PayslipPrintModal
-            target={payslipTarget}
-            lang={lang}
-            onClose={() => setPayslipTarget(null)}
-          />
-        </Suspense>
-      )}
+      {/* Main Content Container */}
+      <main className="mx-auto w-full max-w-[1440px] px-3 py-3 sm:px-5">
+        {/* Persistent 3D Scandinavian Porcelain & Mint-Cobalt Pavilion Hero Stage */}
+        <div className="no-print">
+          <Suspense
+            fallback={
+              <div className="surface-card mb-5 flex h-[604px] items-center justify-center rounded-2xl font-mono-num text-xs text-[var(--ink-muted)]">
+                {isVi
+                  ? 'Đang khởi tạo Đài Kiến Trúc 3D Luật 109/2025...'
+                  : 'Initializing 3D Law 109/2025 Compensation Pavilion...'}
+              </div>
+            }
+          >
+            <CompensationPavilion3DStage
+              lang={lang}
+              currency={currency}
+              activeTab={activeTab}
+              onSelectWorkspaceTab={(tab) => handleSelectTab(tab)}
+            />
+          </Suspense>
+        </div>
+
+        {/* Consolidated Below-the-Fold Workbench-Deep Chunk */}
+        {deepMounted ? (
+          <Suspense
+            fallback={
+              <div className="surface-card min-h-[760px] rounded-2xl p-6 font-mono-num text-xs text-[var(--ink-muted)]">
+                {isVi ? 'Đang tải bàn làm việc chuyên sâu...' : 'Loading HRIS workbench modules...'}
+              </div>
+            }
+          >
+            <WorkbenchDeep
+              activeTab={activeTab}
+              lang={lang}
+              currency={currency}
+              shortcutLegendOpen={shortcutLegendOpen}
+              onCloseShortcutLegend={() => setShortcutLegendOpen(false)}
+              onSelectTab={handleSelectTab}
+            />
+          </Suspense>
+        ) : (
+          <div className="surface-card min-h-[760px] rounded-2xl p-6" aria-hidden="true" />
+        )}
+      </main>
     </div>
   );
 }

@@ -10,6 +10,8 @@ public interface IVietnamPayrollEngine
 
     PayrollCalculationResult SolveNetToGross(NetToGrossRequest request);
 
+    (PayrollCalculationResult Result, int Iterations, long ResidualVnd) SolveNetToGrossDetailed(NetToGrossRequest request);
+
     BatchPayrollSummary RunBatchPayroll(BatchPayrollRequest request);
 }
 
@@ -172,9 +174,9 @@ public sealed class VietnamPayrollEngine : IVietnamPayrollEngine
     }
 
     /// <summary>
-    /// Binary-search inverse Net -> Gross solver converging to <= 1 VND accuracy across any bracket.
+    /// Binary-search inverse Net -> Gross solver converging in <= 32 iterations to <= 1 VND residual across any bracket.
     /// </summary>
-    public PayrollCalculationResult SolveNetToGross(NetToGrossRequest request)
+    public (PayrollCalculationResult Result, int Iterations, long ResidualVnd) SolveNetToGrossDetailed(NetToGrossRequest request)
     {
         if (request.TargetNet < 0)
             throw new ArgumentOutOfRangeException(nameof(request.TargetNet), "Target net salary cannot be negative.");
@@ -185,13 +187,14 @@ public sealed class VietnamPayrollEngine : IVietnamPayrollEngine
 
         if (request.TargetNet == 0)
         {
-            return CalculateGrossToNet(new PayrollCalculationRequest(
+            var zeroRes = CalculateGrossToNet(new PayrollCalculationRequest(
                 0L,
                 request.Dependents,
                 request.Region,
                 request.InsuranceMode,
                 request.CustomInsuranceBase,
                 request.NonTaxableAllowance));
+            return (zeroRes, 0, 0L);
         }
 
         PayrollCalculationResult Eval(long gross) => CalculateGrossToNet(new PayrollCalculationRequest(
@@ -202,17 +205,20 @@ public sealed class VietnamPayrollEngine : IVietnamPayrollEngine
             request.CustomInsuranceBase,
             request.NonTaxableAllowance));
 
+        var iterations = 0;
         var low = request.TargetNet;
-        var high = Math.Max((long)Math.Ceiling(request.TargetNet * 1.8m), request.TargetNet + 50_000_000L);
+        var high = Math.Max((long)Math.Ceiling(request.TargetNet * 1.65m) + 10_000_000L, request.TargetNet + 32_000_000L);
 
         while (Eval(high).Net2026 < request.TargetNet)
         {
+            iterations++;
             low = high;
             high = (long)Math.Ceiling(high * 1.6m);
         }
 
         while (high - low > 1)
         {
+            iterations++;
             var mid = low + ((high - low) / 2);
             if (Eval(mid).Net2026 < request.TargetNet)
             {
@@ -228,9 +234,14 @@ public sealed class VietnamPayrollEngine : IVietnamPayrollEngine
         var highRes = Eval(high);
         var lowErr = Math.Abs(lowRes.Net2026 - request.TargetNet);
         var highErr = Math.Abs(highRes.Net2026 - request.TargetNet);
+        var chosen = lowErr <= highErr ? lowRes : highRes;
+        var residual = Math.Min(lowErr, highErr);
 
-        return lowErr <= highErr ? lowRes : highRes;
+        return (chosen, iterations, residual);
     }
+
+    public PayrollCalculationResult SolveNetToGross(NetToGrossRequest request) =>
+        SolveNetToGrossDetailed(request).Result;
 
     public BatchPayrollSummary RunBatchPayroll(BatchPayrollRequest request)
     {
