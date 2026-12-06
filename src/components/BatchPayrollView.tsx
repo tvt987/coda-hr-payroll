@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import {
   DEFAULT_PAYROLL_EMPLOYEES,
   DEPARTMENT_LIST,
@@ -94,13 +94,16 @@ export function BatchPayrollView({
 
   const t = COPY[lang].batch;
 
+  const deferredSearch = useDeferredValue(search);
+  const deferredDeptFilter = useDeferredValue(deptFilter);
+
   const fullBatch = useMemo(() => computeBatchPayroll(employees), [employees]);
   const deptAnalytics = useMemo(() => computeDepartmentAnalytics(employees), [employees]);
 
   const filteredEmployees = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return employees.filter((emp) => {
-      if (deptFilter !== 'ALL' && emp.department !== deptFilter) return false;
+      if (deferredDeptFilter !== 'ALL' && emp.department !== deferredDeptFilter) return false;
       if (!q) return true;
       return (
         emp.fullName.toLowerCase().includes(q) ||
@@ -108,7 +111,7 @@ export function BatchPayrollView({
         emp.title.toLowerCase().includes(q)
       );
     });
-  }, [employees, search, deptFilter]);
+  }, [employees, deferredSearch, deferredDeptFilter]);
 
   const batch = useMemo(() => computeBatchPayroll(filteredEmployees), [filteredEmployees]);
   const modalPreview = useMemo(
@@ -670,14 +673,16 @@ export function BatchPayrollView({
                       <button
                         type="button"
                         onClick={() =>
-                          onOpenPayslip({
-                            code: employee.code,
-                            fullName: employee.fullName,
-                            title: employee.title,
-                            department: employee.department,
-                            bankLast4: employee.bankLast4,
-                            payroll,
-                          })
+                          startTransition(() =>
+                            onOpenPayslip({
+                              code: employee.code,
+                              fullName: employee.fullName,
+                              title: employee.title,
+                              department: employee.department,
+                              bankLast4: employee.bankLast4,
+                              payroll,
+                            })
+                          )
                         }
                         className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600/10 px-2.5 py-1.5 text-[11px] font-bold text-blue-700 transition hover:bg-blue-600/20 dark:text-blue-300"
                       >

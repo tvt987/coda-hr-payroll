@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, startTransition, useEffect, useState } from 'react';
 import {
   loadEmployeesFromStorage,
   saveEmployeesToStorage,
@@ -11,16 +11,34 @@ import {
 } from '../engines/ats';
 import { COPY, type Currency, type Lang, type WorkspaceTab } from '../i18n/translations';
 import { BrandLogoIcon } from './Icons';
-import { PayrollCalculatorView } from './PayrollCalculatorView';
-import { PitFinalizationView } from './PitFinalizationView';
-import { BatchPayrollView } from './BatchPayrollView';
-import { SalaryBandHeatmap } from './SalaryBandHeatmap';
-import { GlobalEorLab } from './GlobalEorLab';
-import { AtsKanbanBoard } from './AtsKanbanBoard';
-import { AttendanceOtView } from './AttendanceOtView';
-import { PricingVietQrView } from './PricingVietQrView';
-import { PayslipPrintModal, type PayslipTarget } from './PayslipPrintModal';
-import { StudioShortcutLegend } from './StudioShortcutLegend';
+import type { PayslipTarget } from './PayslipPrintModal';
+
+const PayrollCalculatorView = lazy(() =>
+  import('./PayrollCalculatorView').then((m) => ({ default: m.PayrollCalculatorView }))
+);
+const PitFinalizationView = lazy(() =>
+  import('./PitFinalizationView').then((m) => ({ default: m.PitFinalizationView }))
+);
+const BatchPayrollView = lazy(() =>
+  import('./BatchPayrollView').then((m) => ({ default: m.BatchPayrollView }))
+);
+const SalaryBandHeatmap = lazy(() =>
+  import('./SalaryBandHeatmap').then((m) => ({ default: m.SalaryBandHeatmap }))
+);
+const GlobalEorLab = lazy(() =>
+  import('./GlobalEorLab').then((m) => ({ default: m.GlobalEorLab }))
+);
+const AtsKanbanBoard = lazy(() =>
+  import('./AtsKanbanBoard').then((m) => ({ default: m.AtsKanbanBoard }))
+);
+const AttendanceOtView = lazy(() =>
+  import('./AttendanceOtView').then((m) => ({ default: m.AttendanceOtView }))
+);
+const PricingVietQrView = lazy(() => import('./PricingVietQrView'));
+const PayslipPrintModal = lazy(() => import('./PayslipPrintModal'));
+const StudioShortcutLegend = lazy(() =>
+  import('./StudioShortcutLegend').then((m) => ({ default: m.StudioShortcutLegend }))
+);
 
 export interface WorkbenchDeepProps {
   activeTab: WorkspaceTab;
@@ -56,6 +74,24 @@ export default function WorkbenchDeep({
   const t = COPY[lang];
   const isVi = lang === 'vi';
 
+  const handleOpenPayslip = (target: PayslipTarget) => {
+    startTransition(() => {
+      setPayslipTarget(target);
+    });
+  };
+
+  const handleChangeEmployees = (next: EmployeePayrollRecord[]) => {
+    startTransition(() => {
+      setEmployees(next);
+    });
+  };
+
+  const handleChangeCandidates = (next: Candidate[]) => {
+    startTransition(() => {
+      setCandidates(next);
+    });
+  };
+
   const subTabs: Array<{ id: WorkspaceTab; label: string; count?: number }> = [
     { id: 'payroll', label: t.tabs.payroll },
     { id: 'finalization', label: t.tabs.finalization },
@@ -66,6 +102,12 @@ export default function WorkbenchDeep({
     { id: 'attendance', label: t.tabs.attendance },
     { id: 'pricing', label: t.tabs.pricing },
   ];
+
+  const moduleFallback = (
+    <div className="surface-card flex min-h-[360px] items-center justify-center rounded-2xl p-6 font-mono-num text-xs text-[var(--ink-muted)]">
+      {isVi ? 'Đang tải phân hệ chuyên sâu...' : 'Loading HRIS module...'}
+    </div>
+  );
 
   return (
     <>
@@ -110,53 +152,55 @@ export default function WorkbenchDeep({
           </div>
         </div>
 
-        {activeTab === 'payroll' && (
-          <PayrollCalculatorView
-            lang={lang}
-            currency={currency}
-            onOpenPayslip={setPayslipTarget}
-          />
-        )}
+        <Suspense fallback={moduleFallback}>
+          {activeTab === 'payroll' && (
+            <PayrollCalculatorView
+              lang={lang}
+              currency={currency}
+              onOpenPayslip={handleOpenPayslip}
+            />
+          )}
 
-        {activeTab === 'finalization' && (
-          <PitFinalizationView employees={employees} lang={lang} currency={currency} />
-        )}
+          {activeTab === 'finalization' && (
+            <PitFinalizationView employees={employees} lang={lang} currency={currency} />
+          )}
 
-        {activeTab === 'batch' && (
-          <BatchPayrollView
-            employees={employees}
-            lang={lang}
-            currency={currency}
-            onChangeEmployees={setEmployees}
-            onOpenPayslip={setPayslipTarget}
-          />
-        )}
+          {activeTab === 'batch' && (
+            <BatchPayrollView
+              employees={employees}
+              lang={lang}
+              currency={currency}
+              onChangeEmployees={handleChangeEmployees}
+              onOpenPayslip={handleOpenPayslip}
+            />
+          )}
 
-        {activeTab === 'bands' && (
-          <SalaryBandHeatmap
-            employees={employees}
-            lang={lang}
-            currency={currency}
-            onApplyMeritRaises={setEmployees}
-          />
-        )}
+          {activeTab === 'bands' && (
+            <SalaryBandHeatmap
+              employees={employees}
+              lang={lang}
+              currency={currency}
+              onApplyMeritRaises={handleChangeEmployees}
+            />
+          )}
 
-        {activeTab === 'global' && <GlobalEorLab lang={lang} currency={currency} />}
+          {activeTab === 'global' && <GlobalEorLab lang={lang} currency={currency} />}
 
-        {activeTab === 'ats' && (
-          <AtsKanbanBoard
-            candidates={candidates}
-            lang={lang}
-            currency={currency}
-            onChangeCandidates={setCandidates}
-          />
-        )}
+          {activeTab === 'ats' && (
+            <AtsKanbanBoard
+              candidates={candidates}
+              lang={lang}
+              currency={currency}
+              onChangeCandidates={handleChangeCandidates}
+            />
+          )}
 
-        {activeTab === 'attendance' && (
-          <AttendanceOtView employees={employees} lang={lang} currency={currency} />
-        )}
+          {activeTab === 'attendance' && (
+            <AttendanceOtView employees={employees} lang={lang} currency={currency} />
+          )}
 
-        {activeTab === 'pricing' && <PricingVietQrView lang={lang} currency={currency} />}
+          {activeTab === 'pricing' && <PricingVietQrView lang={lang} currency={currency} />}
+        </Suspense>
 
         {/* Enterprise Footer */}
         <footer className="mt-8 border-t border-[var(--border-subtle)] pt-5 pb-4">
@@ -175,19 +219,23 @@ export default function WorkbenchDeep({
       </section>
 
       {shortcutLegendOpen && (
-        <StudioShortcutLegend
-          open={shortcutLegendOpen}
-          lang={lang}
-          onClose={onCloseShortcutLegend}
-        />
+        <Suspense fallback={null}>
+          <StudioShortcutLegend
+            open={shortcutLegendOpen}
+            lang={lang}
+            onClose={onCloseShortcutLegend}
+          />
+        </Suspense>
       )}
 
       {payslipTarget && (
-        <PayslipPrintModal
-          target={payslipTarget}
-          lang={lang}
-          onClose={() => setPayslipTarget(null)}
-        />
+        <Suspense fallback={null}>
+          <PayslipPrintModal
+            target={payslipTarget}
+            lang={lang}
+            onClose={() => setPayslipTarget(null)}
+          />
+        </Suspense>
       )}
     </>
   );

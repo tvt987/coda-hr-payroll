@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, useState } from 'react';
+import { Suspense, lazy, startTransition, useDeferredValue, useMemo, useState } from 'react';
 import {
   MBBANK_VIETQR_CONFIG,
   SAAS_PLANS,
@@ -33,10 +33,11 @@ export function PricingVietQrView({ lang, currency }: PricingVietQrViewProps) {
   const [copiedField, setCopiedField] = useState<'memo' | 'account' | null>(null);
 
   const t = COPY[lang].pricing;
+  const deferredSeats = useDeferredValue(seats);
 
   const liveQuote = useMemo(
-    () => calculatePlanQuote(selectedPlanId, seats, billingCycle),
-    [selectedPlanId, seats, billingCycle]
+    () => calculatePlanQuote(selectedPlanId, deferredSeats, billingCycle),
+    [selectedPlanId, deferredSeats, billingCycle]
   );
 
   const liveQrPayload = useMemo(
@@ -61,8 +62,10 @@ export function PricingVietQrView({ lang, currency }: PricingVietQrViewProps) {
   };
 
   const handleSelectPlan = (planId: PlanId) => {
-    setSelectedPlanId(planId);
-    setModalQuote(calculatePlanQuote(planId, seats, billingCycle));
+    startTransition(() => {
+      setSelectedPlanId(planId);
+      setModalQuote(calculatePlanQuote(planId, seats, billingCycle));
+    });
   };
 
   return (

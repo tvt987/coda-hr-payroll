@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
   BHXH_BHYT_CEILING_2026,
@@ -27,6 +27,17 @@ import {
   type PavilionActivityDirectorState,
   type PavilionActivityPhaseId,
 } from '../engines/pavilionActivityDirector';
+import { CodaAudioFoleyEngine } from '../engines/codaAudioFoley';
+import {
+  GUIDED_TOUR_STOPS,
+  createGuidedTourState,
+  getGuidedTourStop,
+  sampleGuidedTourPose,
+  stepGuidedTour,
+  stopGuidedTour,
+  toggleGuidedTour,
+  type GuidedTourState,
+} from '../engines/pavilionGuidedTour';
 import { USD_EXCHANGE_RATE } from '../engines/pricing';
 import type { Currency, Lang } from '../i18n/translations';
 import { ClientPerfTelemetryGuard } from '../graphics/clientPerfTelemetryGuard';
@@ -43,6 +54,7 @@ import {
   createSectionCutawayPlinthMaterial,
   detectRenderTier,
   normalizeBoxProjectUvs,
+  resolvePavilionShadowProfile,
   type PavilionLightingPreset,
 } from '../graphics/pavilionGraphicsKit';
 
@@ -189,6 +201,8 @@ export default function CompensationPavilion3DStage({
   const [eorMode, setEorMode] = useState<PayrollEngagementMode>('direct_b2b');
   const [paused, setPaused] = useState<boolean>(false);
   const [zoomScale, setZoomScale] = useState<number>(1.0);
+  const [audioEnabled, setAudioEnabled] = useState<boolean>(false);
+  const [tourState, setTourState] = useState<GuidedTourState>(() => createGuidedTourState(false));
   const [directorState, setDirectorState] = useState<PavilionActivityDirectorState>(() =>
     createActivityDirectorState('cycle_audit', true)
   );
@@ -197,14 +211,30 @@ export default function CompensationPavilion3DStage({
     index: 0,
   });
 
+  // Zero-lag deferred salary for non-urgent solver/3D recomputation while slider thumb tracks at 60 FPS
+  const deferredSalaryVnd = useDeferredValue(salaryVnd);
+  const deferredDependents = useDeferredValue(dependents);
+  const deferredRegion = useDeferredValue(region);
+
   const mountRef = useRef<HTMLDivElement | null>(null);
   const fpsTextRef = useRef<HTMLSpanElement | null>(null);
   const perfGuardRef = useRef<ClientPerfTelemetryGuard | null>(null);
+  const audioFoleyRef = useRef<CodaAudioFoleyEngine | null>(null);
   const zoomScaleRef = useRef<number>(1.0);
   const directorClockRef = useRef<PavilionActivityDirectorState>(directorState);
+  const tourClockRef = useRef<GuidedTourState>(tourState);
   const invalidateShadowTriggerRef = useRef<(() => void) | null>(null);
   const wakeRenderRef = useRef<(() => void) | null>(null);
   const firstSyncSkippedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    const engine = new CodaAudioFoleyEngine();
+    audioFoleyRef.current = engine;
+    return () => {
+      engine.dispose();
+      audioFoleyRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (activeTab === 'global') {
@@ -218,11 +248,18 @@ export default function CompensationPavilion3DStage({
 
   const solverDiag = useMemo(() => {
     if (solverMode === 'net_to_gross') {
-      return solveNetToGrossDetailed(salaryVnd, { dependents, region });
+      return solveNetToGrossDetailed(deferredSalaryVnd, {
+        dependents: deferredDependents,
+        region: deferredRegion,
+      });
     }
-    const res = calculateGrossToNet({ grossSalary: salaryVnd, dependents, region });
+    const res = calculateGrossToNet({
+      grossSalary: deferredSalaryVnd,
+      dependents: deferredDependents,
+      region: deferredRegion,
+    });
     return { result: res, iterations: 1, residualVnd: 0 };
-  }, [solverMode, salaryVnd, dependents, region]);
+  }, [solverMode, deferredSalaryVnd, deferredDependents, deferredRegion]);
 
   const payroll: PayrollResult = solverDiag.result;
 
@@ -313,6 +350,7 @@ export default function CompensationPavilion3DStage({
 
   useEffect(() => {
     perfGuardRef.current?.setPaused(paused);
+    audioFoleyRef.current?.setStagePaused(paused);
   }, [paused]);
 
   // Persistent Three.js WebGL2 Pavilion Stage Lifecycle (ZERO unmount across modes!)
@@ -343,17 +381,18 @@ export default function CompensationPavilion3DStage({
 
     const gl = renderer.getContext();
     const renderTier = detectRenderTier(gl);
+    const shadowProfile = resolvePavilionShadowProfile(renderTier);
     const tierShort = renderTier === 'high-gpu' ? 'GPU' : 'SW';
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.04;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.shadowMap.autoUpdate = false; // Rule 10: dirty-guarded shadow updates only
+    renderer.shadowMap.type = shadowProfile.shadowMapType;
+    renderer.shadowMap.autoUpdate = shadowProfile.autoUpdate; // Rule 10 + Wave 19A: dirty-guarded 512 BasicShadowMap on SW
     renderer.shadowMap.needsUpdate = true;
 
-    const maxAllowedDpr = renderTier === 'high-gpu' ? 2.0 : 1.0;
+    const maxAllowedDpr = shadowProfile.maxDpr;
     const initialDpr = Math.min(window.devicePixelRatio || 1, maxAllowedDpr);
     renderer.setPixelRatio(initialDpr);
     renderer.setSize(initW, initH, false);
@@ -379,7 +418,7 @@ export default function CompensationPavilion3DStage({
     pmremStudio.applyToScene(scene, 'daylight');
 
     // Procedural PBR Texture Foundry (>= 19 DataTextures + 1 PMREM = 20 PBR maps)
-    const pbr = createPavilionPbrSuite(registry);
+    const pbr = createPavilionPbrSuite(registry, renderTier);
 
     // Studio Directional + Hemisphere Lighting (Rule 10: ZERO PointLights!)
     const hemiLight = new THREE.HemisphereLight('#f8fafc', '#cbd5e1', 0.92);
@@ -388,8 +427,7 @@ export default function CompensationPavilion3DStage({
     const keyLight = new THREE.DirectionalLight('#fff8ed', 2.05);
     keyLight.position.set(7.5, 11.5, 6.8);
     keyLight.castShadow = true;
-    const shadowRes = renderTier === 'high-gpu' ? 2048 : 1024;
-    keyLight.shadow.mapSize.set(shadowRes, shadowRes);
+    keyLight.shadow.mapSize.set(shadowProfile.mapSize, shadowProfile.mapSize);
     keyLight.shadow.camera.near = 1.5;
     keyLight.shadow.camera.far = 28;
     keyLight.shadow.camera.left = -6.5;
@@ -957,6 +995,11 @@ export default function CompensationPavilion3DStage({
       const dy = e.clientY - lastY;
       lastX = e.clientX;
       lastY = e.clientY;
+      if (tourClockRef.current.active && Math.hypot(dx, dy) > 2) {
+        const stopped = stopGuidedTour(tourClockRef.current);
+        tourClockRef.current = stopped;
+        setTourState(stopped);
+      }
       orbitYaw = Math.max(-0.95, Math.min(0.95, orbitYaw - dx * 0.0065));
       orbitPitch = Math.max(-0.38, Math.min(0.45, orbitPitch + dy * 0.005));
     };
@@ -980,23 +1023,38 @@ export default function CompensationPavilion3DStage({
 
       if (kind === 'esop_month' && typeof hit.instanceId === 'number') {
         const monthNum = Math.min(48, Math.max(1, hit.instanceId + 1));
-        setSelectedEsopMonth(monthNum);
-        setSelectedArtifact({ kind: 'esop_month', index: monthNum });
+        startTransition(() => {
+          setSelectedEsopMonth(monthNum);
+          setSelectedArtifact({ kind: 'esop_month', index: monthNum });
+        });
+        audioFoleyRef.current?.triggerCue('vesting_cliff');
       } else if (kind === 'eor_hub') {
         const hubCode = (hit.object.userData?.hubCode as PavilionHubCode | undefined) ?? 'VN';
         const idx = Number(hit.object.userData?.pickIndex ?? 0);
-        setActiveHub(hubCode);
-        setSelectedArtifact({ kind: 'eor_hub', index: idx, hubCode });
+        startTransition(() => {
+          setActiveHub(hubCode);
+          setSelectedArtifact({ kind: 'eor_hub', index: idx, hubCode });
+        });
+        audioFoleyRef.current?.triggerCue('payroll_run');
       } else if (kind === 'tier2026') {
         const idx = Number(hit.object.userData?.pickIndex ?? 0);
-        setLawCompareMode('law109_2026');
-        setSelectedArtifact({ kind: 'tier2026', index: idx });
+        startTransition(() => {
+          setLawCompareMode('law109_2026');
+          setSelectedArtifact({ kind: 'tier2026', index: idx });
+        });
+        audioFoleyRef.current?.triggerCue('payroll_run');
       } else if (kind === 'tier2025') {
         const idx = Number(hit.object.userData?.pickIndex ?? 0);
-        setLawCompareMode('legacy_2025');
-        setSelectedArtifact({ kind: 'tier2025', index: idx });
+        startTransition(() => {
+          setLawCompareMode('legacy_2025');
+          setSelectedArtifact({ kind: 'tier2025', index: idx });
+        });
+        audioFoleyRef.current?.triggerCue('payroll_run');
       } else {
-        setSelectedArtifact({ kind: 'monolith', index: 0 });
+        startTransition(() => {
+          setSelectedArtifact({ kind: 'monolith', index: 0 });
+        });
+        audioFoleyRef.current?.triggerCue('payroll_run');
       }
     };
 
@@ -1062,6 +1120,7 @@ export default function CompensationPavilion3DStage({
       } else {
         isBgWebglPaused = !isBgWebglPaused;
       }
+      audioFoleyRef.current?.setBackgroundPaused(isBgWebglPaused);
       if (!isBgWebglPaused) {
         wakeRenderRef.current?.();
       }
@@ -1110,6 +1169,8 @@ export default function CompensationPavilion3DStage({
     const desiredCamPos = new THREE.Vector3();
     const desiredLook = new THREE.Vector3();
     const offsetVec = new THREE.Vector3();
+    const tourPosTuple: [number, number, number] = [0.38, 3.82, 9.48];
+    const tourTargetTuple: [number, number, number] = [0.28, 1.16, 0.34];
     const losRaycaster = new THREE.Raycaster();
     const esopPeakEmerald = new THREE.Color('#10b981');
     const esopPeakGold = new THREE.Color('#fbbf24');
@@ -1151,12 +1212,13 @@ export default function CompensationPavilion3DStage({
     const scheduleNext = () => {
       if (isDisposed || rafId !== null || paceTimerId !== null) return;
       if (renderTier === 'balanced-swiftshader') {
+        const swDelayMs = tourClockRef.current.active ? 16 : 110;
         paceTimerId = window.setTimeout(() => {
           paceTimerId = null;
           if (!isDisposed) {
             rafId = window.requestAnimationFrame(renderTick);
           }
-        }, 140);
+        }, swDelayMs);
       } else {
         rafId = window.requestAnimationFrame(renderTick);
       }
@@ -1234,15 +1296,47 @@ export default function CompensationPavilion3DStage({
       cutawayPlinthMat.uniforms.uNightFactor.value = nightBlend;
       cutawayPlinthMat.uniforms.uCutEnabled.value = st.cutawayEnabled ? 1.0 : 0.0;
 
-      const camSpec = CAMERA_PRESET_TARGETS[st.cameraPreset];
-      desiredLook.set(camSpec.target[0], camSpec.target[1], camSpec.target[2]);
-      offsetVec
-        .set(
-          camSpec.pos[0] - camSpec.target[0],
-          camSpec.pos[1] - camSpec.target[1],
-          camSpec.pos[2] - camSpec.target[2]
-        )
-        .multiplyScalar(zoomScaleRef.current);
+      // Step Wave 19C Guided Cinematic Camera Tour OR standard orbit preset
+      if (tourClockRef.current.active) {
+        const scaledWallDt =
+          (Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 0.2) : 0.016) *
+          (reducedMotion ? 0.35 : 1.0);
+        const substeps = Math.max(1, Math.min(4, Math.ceil(scaledWallDt / 0.05)));
+        const subDt = scaledWallDt / substeps;
+        let tourStateCur = tourClockRef.current;
+        let anyStopChanged = false;
+        for (let s = 0; s < substeps; s += 1) {
+          const steppedTour = stepGuidedTour(tourStateCur, subDt);
+          tourStateCur = steppedTour.state;
+          if (steppedTour.stopChanged) anyStopChanged = true;
+        }
+        tourClockRef.current = tourStateCur;
+        if (anyStopChanged) {
+          setTourState(tourStateCur);
+          audioFoleyRef.current?.triggerCue('tour_waypoint');
+        }
+        sampleGuidedTourPose(tourStateCur, tourPosTuple, tourTargetTuple);
+        desiredLook.set(tourTargetTuple[0], tourTargetTuple[1], tourTargetTuple[2]);
+        offsetVec
+          .set(
+            tourPosTuple[0] - tourTargetTuple[0],
+            tourPosTuple[1] - tourTargetTuple[1],
+            tourPosTuple[2] - tourTargetTuple[2]
+          )
+          .multiplyScalar(zoomScaleRef.current);
+        orbitYaw *= 0.85;
+        orbitPitch *= 0.85;
+      } else {
+        const camSpec = CAMERA_PRESET_TARGETS[st.cameraPreset];
+        desiredLook.set(camSpec.target[0], camSpec.target[1], camSpec.target[2]);
+        offsetVec
+          .set(
+            camSpec.pos[0] - camSpec.target[0],
+            camSpec.pos[1] - camSpec.target[1],
+            camSpec.pos[2] - camSpec.target[2]
+          )
+          .multiplyScalar(zoomScaleRef.current);
+      }
 
       const cosY = Math.cos(orbitYaw);
       const sinY = Math.sin(orbitYaw);
@@ -1251,8 +1345,13 @@ export default function CompensationPavilion3DStage({
       const ry = Math.max(0.55, offsetVec.y + orbitPitch * 2.4);
 
       desiredCamPos.set(desiredLook.x + rx, desiredLook.y + ry, desiredLook.z + rz);
-      camera.position.lerp(desiredCamPos, alpha);
-      camLookTarget.lerp(desiredLook, alpha);
+      const camAlpha = tourClockRef.current.active
+        ? renderTier === 'balanced-swiftshader'
+          ? 0.92
+          : 1 - Math.exp(-14 * dt)
+        : alpha;
+      camera.position.lerp(desiredCamPos, camAlpha);
+      camLookTarget.lerp(desiredLook, camAlpha);
       camera.lookAt(camLookTarget);
 
       // Update Centerpiece 5-Tier Law 109 vs 7-Tier Legacy 2025 Waterfall Heights
@@ -1306,6 +1405,10 @@ export default function CompensationPavilion3DStage({
       if (nextDirector.activePhase !== prevDirector.activePhase) {
         setDirectorState(nextDirector);
         markShadowDirty();
+        audioFoleyRef.current?.triggerCue(
+          nextDirector.activePhase === 'equity_grant' ? 'vesting_cliff' : 'phase_transition',
+          nextDirector.activePhase
+        );
       }
       const rigTargets = computeActivityRigTargets(nextDirector.activePhase, simTimeSec);
       livingActors.update(dt, simTimeSec, rigTargets, nightBlend, cutBlend);
@@ -1401,6 +1504,7 @@ export default function CompensationPavilion3DStage({
 
     const onVisibility = () => {
       isDocHidden = document.hidden;
+      audioFoleyRef.current?.setDocumentHidden(isDocHidden);
     };
     document.addEventListener('visibilitychange', onVisibility);
 
@@ -1551,6 +1655,32 @@ export default function CompensationPavilion3DStage({
 
   const isVi = lang === 'vi';
   const activePhaseSpec = getActivityPhaseSpec(directorState.activePhase);
+  const activeTourStop = getGuidedTourStop(tourState.stopIndex);
+
+  const stopActiveTourIfRunning = () => {
+    if (!tourClockRef.current.active) return;
+    const stopped = stopGuidedTour(tourClockRef.current);
+    tourClockRef.current = stopped;
+    setTourState(stopped);
+  };
+
+  const handleToggleGuidedTour = () => {
+    const next = toggleGuidedTour(tourClockRef.current);
+    tourClockRef.current = next;
+    setTourState(next);
+    if (next.active) {
+      setCutawayEnabled(false);
+      audioFoleyRef.current?.triggerCue('tour_waypoint');
+    }
+    wakeRenderRef.current?.();
+  };
+
+  const handleToggleAudioFoley = () => {
+    const engine = audioFoleyRef.current;
+    if (!engine) return;
+    const nextEnabled = engine.setEnabled(!audioEnabled);
+    setAudioEnabled(nextEnabled);
+  };
 
   const handleSelectActivityPhase = (phaseId: PavilionActivityPhaseId) => {
     const next = selectActivityPhase(directorClockRef.current, phaseId, false);
@@ -1558,6 +1688,10 @@ export default function CompensationPavilion3DStage({
     setDirectorState(next);
     invalidateShadowTriggerRef.current?.();
     wakeRenderRef.current?.();
+    audioFoleyRef.current?.triggerCue(
+      phaseId === 'equity_grant' ? 'vesting_cliff' : 'phase_transition',
+      phaseId
+    );
   };
 
   const handleToggleAutoCycle = () => {
@@ -1572,6 +1706,7 @@ export default function CompensationPavilion3DStage({
   };
 
   const handleToggleCutaway = () => {
+    stopActiveTourIfRunning();
     setCutawayEnabled((prev) => {
       const next = !prev;
       setCameraPreset(next ? 'section_cutaway' : 'pavilion_overview');
@@ -1580,21 +1715,32 @@ export default function CompensationPavilion3DStage({
   };
 
   const handleTriggerSolverCompare = () => {
-    setSolverMode((prev) => {
-      const next = prev === 'gross_to_net' ? 'net_to_gross' : 'gross_to_net';
-      setSalaryVnd(next === 'net_to_gross' ? 48_500_000 : 88_000_000);
-      return next;
+    stopActiveTourIfRunning();
+    startTransition(() => {
+      setSolverMode((prev) => {
+        const next = prev === 'gross_to_net' ? 'net_to_gross' : 'gross_to_net';
+        setSalaryVnd(next === 'net_to_gross' ? 48_500_000 : 88_000_000);
+        return next;
+      });
+      setCameraPreset('tax_waterfall_macro');
     });
-    setCameraPreset('tax_waterfall_macro');
+    audioFoleyRef.current?.triggerCue('payroll_run');
   };
 
-  const handleSalarySelect = (nextVnd: number) => {
+  const handleSalarySelect = (nextVnd: number, triggerChime = false) => {
     setSalaryVnd(nextVnd);
-    const nextRes =
-      solverMode === 'net_to_gross'
-        ? solveNetToGrossDetailed(nextVnd, { dependents, region }).result
-        : calculateGrossToNet({ grossSalary: nextVnd, dependents, region });
-    onSyncSalary?.(nextRes.grossSalary, region, dependents);
+    if (triggerChime) {
+      audioFoleyRef.current?.triggerCue('payroll_run');
+    }
+    if (onSyncSalary) {
+      startTransition(() => {
+        const nextRes =
+          solverMode === 'net_to_gross'
+            ? solveNetToGrossDetailed(nextVnd, { dependents, region }).result
+            : calculateGrossToNet({ grossSalary: nextVnd, dependents, region });
+        onSyncSalary(nextRes.grossSalary, region, dependents);
+      });
+    }
   };
 
   return (
@@ -1620,25 +1766,27 @@ export default function CompensationPavilion3DStage({
                 ? 'Đêm Điều Hành'
                 : 'Executive Night'}{' '}
             ·{' '}
-            {cutawayEnabled
-              ? isVi
-                ? 'Mặt cắt Hầm Thuế'
-                : 'Section Cutaway'
-              : cameraPreset === 'tax_waterfall_macro'
+            {tourState.active
+              ? `${isVi ? 'Tham Quan' : 'Tour'} ${activeTourStop.stepCode}/${String(GUIDED_TOUR_STOPS.length).padStart(2, '0')} · ${isVi ? activeTourStop.labelVi : activeTourStop.labelEn}`
+              : cutawayEnabled
                 ? isVi
-                  ? 'Cận cảnh 5 Bậc vs 7 Bậc'
-                  : '5-Tier vs 7-Tier Macro'
-                : cameraPreset === 'esop_escalator'
+                  ? 'Mặt cắt Hầm Thuế'
+                  : 'Section Cutaway'
+                : cameraPreset === 'tax_waterfall_macro'
                   ? isVi
-                    ? 'Thang ESOP 48 Tháng'
-                    : '48M ESOP Escalator'
-                  : cameraPreset === 'eor_corridor_arch'
+                    ? 'Cận cảnh 5 Bậc vs 7 Bậc'
+                    : '5-Tier vs 7-Tier Macro'
+                  : cameraPreset === 'esop_escalator'
                     ? isVi
-                      ? 'Vòm EOR Toàn Cầu'
-                      : 'Global EOR Arch'
-                    : isVi
-                      ? 'Toàn cảnh Đài Lương'
-                      : 'Pavilion Overview'}
+                      ? 'Thang ESOP 48 Tháng'
+                      : '48M ESOP Escalator'
+                    : cameraPreset === 'eor_corridor_arch'
+                      ? isVi
+                        ? 'Vòm EOR Toàn Cầu'
+                        : 'Global EOR Arch'
+                      : isVi
+                        ? 'Toàn cảnh Đài Lương'
+                        : 'Pavilion Overview'}
           </span>
         </div>
 
@@ -1654,6 +1802,91 @@ export default function CompensationPavilion3DStage({
             />
             <span ref={fpsTextRef}>WARMUP | SW</span>
           </div>
+
+          <button
+            type="button"
+            data-testid="toggle-guided-tour-btn"
+            aria-pressed={tourState.active}
+            onClick={handleToggleGuidedTour}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+              tourState.active
+                ? 'border-blue-700 bg-blue-700 text-white'
+                : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-blue-600'
+            }`}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-3 w-3 shrink-0"
+              aria-hidden="true"
+            >
+              <circle cx="8" cy="8" r="5.5" />
+              <path d="M10.5 5.5 9 9l-3.5 1.5L7 7z" />
+            </svg>
+            <span>
+              {tourState.active
+                ? `${isVi ? 'Tham Quan' : 'Tour'} ${activeTourStop.stepCode}/04`
+                : isVi
+                  ? 'Tham Quan'
+                  : 'Tour'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="toggle-audio-foley-btn"
+            aria-pressed={audioEnabled}
+            onClick={handleToggleAudioFoley}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+              audioEnabled
+                ? 'border-emerald-700 bg-emerald-700 text-white'
+                : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-emerald-600'
+            }`}
+          >
+            {audioEnabled ? (
+              <svg
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3 w-3 shrink-0"
+                aria-hidden="true"
+              >
+                <path d="M2.5 6.2h2.4L8 3.5v9L4.9 9.8H2.5z" />
+                <path d="M10.8 5.6a3.4 3.4 0 0 1 0 4.8" />
+                <path d="M12.7 3.9a5.8 5.8 0 0 1 0 8.2" />
+              </svg>
+            ) : (
+              <svg
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3 w-3 shrink-0"
+                aria-hidden="true"
+              >
+                <path d="M2.5 6.2h2.4L8 3.5v9L4.9 9.8H2.5z" />
+                <path d="m10.8 6 3 4m0-4-3 4" />
+              </svg>
+            )}
+            <span>
+              {audioEnabled
+                ? isVi
+                  ? 'Âm: BẬT'
+                  : 'Sound: ON'
+                : isVi
+                  ? 'Âm: TẮT'
+                  : 'Sound: OFF'}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -1859,6 +2092,23 @@ export default function CompensationPavilion3DStage({
                 {activePhaseSpec.stepCode} · {isVi ? activePhaseSpec.badgeVi : activePhaseSpec.badgeEn}
               </span>
             </div>
+            {tourState.active && (
+              <div
+                data-testid="guided-tour-waypoint-badge"
+                className="mt-1 flex items-center gap-1.5 border-t pt-1 font-mono-num text-[9.5px] font-extrabold tracking-wide"
+                style={{
+                  borderColor:
+                    lighting === 'daylight' ? 'rgba(203, 213, 225, 0.75)' : 'rgba(51, 65, 85, 0.8)',
+                  color: lighting === 'daylight' ? '#1d4ed8' : '#60a5fa',
+                }}
+              >
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-600" />
+                <span>
+                  {isVi ? 'THAM QUAN' : 'TOUR'} {activeTourStop.stepCode}/04 ·{' '}
+                  {isVi ? activeTourStop.labelVi : activeTourStop.labelEn}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Top-Right Explicit Camera Zoom Controls (+ / - & Ctrl+Scroll Hint per Rule 12) */}
@@ -1894,6 +2144,7 @@ export default function CompensationPavilion3DStage({
               type="button"
               data-testid="camera-reset-btn"
               onClick={() => {
+                stopActiveTourIfRunning();
                 setZoomScale(1.0);
                 setCutawayEnabled(false);
                 setCameraPreset('pavilion_overview');
@@ -1934,6 +2185,7 @@ export default function CompensationPavilion3DStage({
                     type="button"
                     data-testid={`cam-preset-${cam.id}`}
                     onClick={() => {
+                      stopActiveTourIfRunning();
                       setCameraPreset(cam.id);
                       if (cam.id !== 'pavilion_overview') setCutawayEnabled(false);
                     }}
@@ -1969,12 +2221,15 @@ export default function CompensationPavilion3DStage({
                     type="button"
                     data-testid={`hub-pill-${h.code}`}
                     onClick={() => {
-                      setActiveHub(h.code);
-                      setSelectedArtifact({
-                        kind: 'eor_hub',
-                        index: ARCH_HUBS.findIndex((x) => x.code === h.code),
-                        hubCode: h.code,
+                      startTransition(() => {
+                        setActiveHub(h.code);
+                        setSelectedArtifact({
+                          kind: 'eor_hub',
+                          index: ARCH_HUBS.findIndex((x) => x.code === h.code),
+                          hubCode: h.code,
+                        });
                       });
+                      audioFoleyRef.current?.triggerCue('payroll_run');
                     }}
                     className={`font-mono-num cursor-pointer rounded-md px-2 py-1 text-[10px] font-extrabold transition ${
                       selected
@@ -1998,7 +2253,10 @@ export default function CompensationPavilion3DStage({
             <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[var(--bg-elevated)] p-1">
               <button
                 type="button"
-                onClick={() => setSolverMode('gross_to_net')}
+                onClick={() => {
+                  startTransition(() => setSolverMode('gross_to_net'));
+                  audioFoleyRef.current?.triggerCue('payroll_run');
+                }}
                 className={`cursor-pointer rounded-lg py-1.5 text-xs font-bold transition ${
                   solverMode === 'gross_to_net'
                     ? 'bg-blue-700 text-white shadow-2xs'
@@ -2009,7 +2267,10 @@ export default function CompensationPavilion3DStage({
               </button>
               <button
                 type="button"
-                onClick={() => setSolverMode('net_to_gross')}
+                onClick={() => {
+                  startTransition(() => setSolverMode('net_to_gross'));
+                  audioFoleyRef.current?.triggerCue('payroll_run');
+                }}
                 className={`cursor-pointer rounded-lg py-1.5 text-xs font-bold transition ${
                   solverMode === 'net_to_gross'
                     ? 'bg-blue-700 text-white shadow-2xs'
@@ -2051,7 +2312,7 @@ export default function CompensationPavilion3DStage({
                   <button
                     key={preset}
                     type="button"
-                    onClick={() => handleSalarySelect(preset)}
+                    onClick={() => handleSalarySelect(preset, true)}
                     className={`font-mono-num cursor-pointer rounded-lg border py-1 text-[10.5px] font-bold transition ${
                       salaryVnd === preset
                         ? 'border-blue-600 bg-blue-600/12 text-blue-700 dark:text-blue-300'
@@ -2181,8 +2442,11 @@ export default function CompensationPavilion3DStage({
                       type="button"
                       data-testid={`esop-mult-${m}`}
                       onClick={() => {
-                        setEsopMultiple(m);
-                        setSelectedArtifact({ kind: 'esop_month', index: selectedEsopMonth });
+                        startTransition(() => {
+                          setEsopMultiple(m);
+                          setSelectedArtifact({ kind: 'esop_month', index: selectedEsopMonth });
+                        });
+                        audioFoleyRef.current?.triggerCue('vesting_cliff');
                       }}
                       className={`font-mono-num cursor-pointer rounded py-1 text-[10px] font-extrabold transition ${
                         esopMultiple === m
@@ -2207,7 +2471,10 @@ export default function CompensationPavilion3DStage({
                   <button
                     type="button"
                     data-testid="eor-mode-b2b"
-                    onClick={() => setEorMode('direct_b2b')}
+                    onClick={() => {
+                      startTransition(() => setEorMode('direct_b2b'));
+                      audioFoleyRef.current?.triggerCue('payroll_run');
+                    }}
                     className={`cursor-pointer rounded py-1 text-[10px] font-extrabold transition ${
                       eorMode === 'direct_b2b'
                         ? 'bg-emerald-600 text-white'
@@ -2219,7 +2486,10 @@ export default function CompensationPavilion3DStage({
                   <button
                     type="button"
                     data-testid="eor-mode-eor"
-                    onClick={() => setEorMode('eor')}
+                    onClick={() => {
+                      startTransition(() => setEorMode('eor'));
+                      audioFoleyRef.current?.triggerCue('payroll_run');
+                    }}
                     className={`cursor-pointer rounded py-1 text-[10px] font-extrabold transition ${
                       eorMode === 'eor'
                         ? 'bg-amber-600 text-white'

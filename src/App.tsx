@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, startTransition, useEffect, useState } from 'react';
 import type { Currency, Lang, Theme, WorkspaceTab } from './i18n/translations';
 
 const CompensationPavilion3DStage = lazy(
@@ -95,8 +95,10 @@ export function App() {
   const isVi = lang === 'vi';
 
   const handleSelectTab = (tab: WorkspaceTab) => {
-    setDeepMounted(true);
-    setActiveTab(tab);
+    startTransition(() => {
+      setDeepMounted(true);
+      setActiveTab(tab);
+    });
   };
 
   return (

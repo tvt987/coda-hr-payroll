@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import {
   simulateEsopVesting,
   type EsopTaxRegime,
@@ -50,19 +50,30 @@ export function EsopVestingPanel({ lang, currency }: EsopVestingPanelProps) {
   const [inspectMonth, setInspectMonth] = useState<number>(12);
 
   const isVi = lang === 'vi';
+  const deferredGrantShares = useDeferredValue(optionGrantShares);
+  const deferredStrike = useDeferredValue(strikePriceUsd);
+  const deferredFmv = useDeferredValue(current409AFmvUsd);
+  const deferredExitMultiple = useDeferredValue(exitMultiple);
 
   const result = useMemo(
     () =>
       simulateEsopVesting({
-        optionGrantShares,
-        strikePriceUsd,
-        current409AFmvUsd,
-        exitMultiple,
+        optionGrantShares: deferredGrantShares,
+        strikePriceUsd: deferredStrike,
+        current409AFmvUsd: deferredFmv,
+        exitMultiple: deferredExitMultiple,
         totalMonths: 48,
         cliffMonths,
         selectedTaxRegime,
       }),
-    [optionGrantShares, strikePriceUsd, current409AFmvUsd, exitMultiple, cliffMonths, selectedTaxRegime]
+    [
+      deferredGrantShares,
+      deferredStrike,
+      deferredFmv,
+      deferredExitMultiple,
+      cliffMonths,
+      selectedTaxRegime,
+    ]
   );
 
   const inspectedPoint = result.schedule[Math.min(48, Math.max(0, inspectMonth))] ?? result.schedule[48];

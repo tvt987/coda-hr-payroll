@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import {
   DEFAULT_EOR_MONTHLY_FEE_USD,
   DEFAULT_US_HEALTHCARE_ANNUAL_USD,
@@ -85,16 +85,20 @@ export function GlobalEorLab({ lang, currency }: GlobalEorLabProps) {
   const [selectedCountry, setSelectedCountry] = useState<JurisdictionCode>('US');
 
   const isVi = lang === 'vi';
+  const deferredSalaries = useDeferredValue(salaries);
+  const deferredEorFee = useDeferredValue(eorMonthlyFeeUsd);
+  const deferredUsHealth = useDeferredValue(usHealthcareAnnualUsd);
+  const deferredHeadcount = useDeferredValue(headcount);
 
   const result = useMemo(
     () =>
       compareGlobalEorCosts({
-        salariesByJurisdiction: salaries,
-        eorMonthlyFeeUsd,
-        usHealthcareAnnualUsd,
-        headcount,
+        salariesByJurisdiction: deferredSalaries,
+        eorMonthlyFeeUsd: deferredEorFee,
+        usHealthcareAnnualUsd: deferredUsHealth,
+        headcount: deferredHeadcount,
       }),
-    [salaries, eorMonthlyFeeUsd, usHealthcareAnnualUsd, headcount]
+    [deferredSalaries, deferredEorFee, deferredUsHealth, deferredHeadcount]
   );
 
   const inspectedRow =

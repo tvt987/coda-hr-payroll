@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import {
   REGIONAL_MIN_WAGE_2026,
   calculateGrossToNet,
@@ -57,19 +57,32 @@ export function PayrollCalculatorView({
   const th = COPY[lang].hero;
   const t = COPY[lang].calc;
 
+  const deferredSalary = useDeferredValue(salaryAmount);
+  const deferredDependents = useDeferredValue(dependents);
+  const deferredCustomIns = useDeferredValue(customInsBase);
+  const deferredAllowance = useDeferredValue(nonTaxableAllowance);
+
   const result: PayrollResult = useMemo(() => {
     const common = {
-      dependents,
+      dependents: deferredDependents,
       region,
       insuranceMode,
-      customInsuranceBase: insuranceMode === 'custom' ? customInsBase : undefined,
-      nonTaxableAllowance,
+      customInsuranceBase: insuranceMode === 'custom' ? deferredCustomIns : undefined,
+      nonTaxableAllowance: deferredAllowance,
     };
     if (mode === 'gross_to_net') {
-      return calculateGrossToNet({ grossSalary: salaryAmount, ...common });
+      return calculateGrossToNet({ grossSalary: deferredSalary, ...common });
     }
-    return solveNetToGross(salaryAmount, common);
-  }, [mode, salaryAmount, dependents, region, insuranceMode, customInsBase, nonTaxableAllowance]);
+    return solveNetToGross(deferredSalary, common);
+  }, [
+    mode,
+    deferredSalary,
+    deferredDependents,
+    region,
+    insuranceMode,
+    deferredCustomIns,
+    deferredAllowance,
+  ]);
 
   const grossForRatio = Math.max(1, result.grossSalary);
   const netPct = (result.net2026 / grossForRatio) * 100;
@@ -77,13 +90,15 @@ export function PayrollCalculatorView({
   const taxPct = (result.pit2026 / grossForRatio) * 100;
 
   const handleOpenCalculatorPayslip = () => {
-    onOpenPayslip({
-      code: 'CHR-SIM01',
-      fullName: lang === 'vi' ? 'Mô phỏng Cá nhân (Luật 2026)' : 'Individual Simulation (2026 Law)',
-      title: mode === 'gross_to_net' ? 'Gross → Net Simulation' : 'Net → Gross Inverse Solver',
-      department: 'CodaHR Executive',
-      bankLast4: '4012',
-      payroll: result,
+    startTransition(() => {
+      onOpenPayslip({
+        code: 'CHR-SIM01',
+        fullName: lang === 'vi' ? 'Mô phỏng Cá nhân (Luật 2026)' : 'Individual Simulation (2026 Law)',
+        title: mode === 'gross_to_net' ? 'Gross → Net Simulation' : 'Net → Gross Inverse Solver',
+        department: 'CodaHR Executive',
+        bankLast4: '4012',
+        payroll: result,
+      });
     });
   };
 

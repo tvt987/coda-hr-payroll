@@ -85,6 +85,38 @@ export function detectRenderTier(
   return 'high-gpu';
 }
 
+export interface PavilionShadowProfile {
+  readonly mapSize: 512 | 1024;
+  readonly shadowMapType: THREE.ShadowMapType;
+  readonly autoUpdate: false;
+  readonly maxDpr: number;
+  readonly textureAnisotropy: number;
+}
+
+/**
+ * Wave 19A Shadow & Texture Tier Profile:
+ * - SwiftShader / software WebGL: 512 BasicShadowMap, autoUpdate=false, DPR<=1.0, anisotropy=1 (55-60 FPS zero-lag)
+ * - Hardware GPU: 1024 PCFSoftShadowMap, autoUpdate=false, DPR<=2.0, anisotropy=4 (eliminates 2048 stalls)
+ */
+export function resolvePavilionShadowProfile(renderTier: RenderTier): PavilionShadowProfile {
+  if (renderTier === 'balanced-swiftshader') {
+    return {
+      mapSize: 512,
+      shadowMapType: THREE.BasicShadowMap,
+      autoUpdate: false,
+      maxDpr: 1.0,
+      textureAnisotropy: 1,
+    };
+  }
+  return {
+    mapSize: 1024,
+    shadowMapType: THREE.PCFSoftShadowMap,
+    autoUpdate: false,
+    maxDpr: 2.0,
+    textureAnisotropy: 4,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 1. Cached PMREM Studio Lighting Rigs (AtelierSoftboxPMREM + ExecutiveNightPMREM)
 // ---------------------------------------------------------------------------
@@ -379,7 +411,8 @@ function makeDataTexture(
   colorSpace: THREE.ColorSpace,
   repeatX: number,
   repeatY: number,
-  registry: DisposableRegistry
+  registry: DisposableRegistry,
+  anisotropy = 4
 ): THREE.DataTexture {
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.colorSpace = colorSpace;
@@ -389,7 +422,7 @@ function makeDataTexture(
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
-  tex.anisotropy = 4;
+  tex.anisotropy = anisotropy;
   tex.needsUpdate = true;
   return registry.track(tex);
 }
@@ -402,8 +435,12 @@ export interface PavilionPbrSuite {
   readonly slateNavyVault: PbrMaterialStack;     // 5 maps -> 19 PBR maps + 1 PMREM = 20 total!
 }
 
-export function createPavilionPbrSuite(registry: DisposableRegistry): PavilionPbrSuite {
+export function createPavilionPbrSuite(
+  registry: DisposableRegistry,
+  renderTier: RenderTier = 'high-gpu'
+): PavilionPbrSuite {
   const size = 256;
+  const anisotropy = resolvePavilionShadowProfile(renderTier).textureAnisotropy;
 
   // 1. Porcelain Limestone (White-porcelain ashlar blocks)
   const buildStoneStack = (
@@ -448,9 +485,9 @@ export function createPavilionPbrSuite(registry: DisposableRegistry): PavilionPb
 
     const normal = buildSobelNormalBuffer(height, size, 0.52);
     return {
-      map: makeDataTexture(albedo, size, THREE.SRGBColorSpace, repeatX, repeatY, registry),
-      normalMap: makeDataTexture(normal, size, THREE.NoColorSpace, repeatX, repeatY, registry),
-      roughnessMap: makeDataTexture(rough, size, THREE.NoColorSpace, repeatX, repeatY, registry),
+      map: makeDataTexture(albedo, size, THREE.SRGBColorSpace, repeatX, repeatY, registry, anisotropy),
+      normalMap: makeDataTexture(normal, size, THREE.NoColorSpace, repeatX, repeatY, registry, anisotropy),
+      roughnessMap: makeDataTexture(rough, size, THREE.NoColorSpace, repeatX, repeatY, registry, anisotropy),
     };
   };
 
@@ -511,12 +548,12 @@ export function createPavilionPbrSuite(registry: DisposableRegistry): PavilionPb
 
     const normal = buildSobelNormalBuffer(height, size, 0.48);
     return {
-      map: makeDataTexture(albedo, size, THREE.SRGBColorSpace, repeatX, repeatY, registry),
-      normalMap: makeDataTexture(normal, size, THREE.NoColorSpace, repeatX, repeatY, registry),
-      roughnessMap: makeDataTexture(rough, size, THREE.NoColorSpace, repeatX, repeatY, registry),
-      metalnessMap: makeDataTexture(metal, size, THREE.NoColorSpace, repeatX, repeatY, registry),
+      map: makeDataTexture(albedo, size, THREE.SRGBColorSpace, repeatX, repeatY, registry, anisotropy),
+      normalMap: makeDataTexture(normal, size, THREE.NoColorSpace, repeatX, repeatY, registry, anisotropy),
+      roughnessMap: makeDataTexture(rough, size, THREE.NoColorSpace, repeatX, repeatY, registry, anisotropy),
+      metalnessMap: makeDataTexture(metal, size, THREE.NoColorSpace, repeatX, repeatY, registry, anisotropy),
       emissiveMap: emissive
-        ? makeDataTexture(emissive, size, THREE.SRGBColorSpace, repeatX, repeatY, registry)
+        ? makeDataTexture(emissive, size, THREE.SRGBColorSpace, repeatX, repeatY, registry, anisotropy)
         : undefined,
     };
   };
