@@ -22,6 +22,7 @@ export default defineConfig({
             n.includes('/node_modules/three/') ||
             n.includes('/src/graphics/') ||
             n.includes('/src/components/CompensationPavilion3DStage') ||
+            n.includes('/src/engines/pavilionActivityDirector') ||
             n.includes('/src/engines/payroll2026') ||
             n.includes('/src/engines/esopVestingEngine') ||
             n.includes('/src/engines/globalEorEngine') ||
@@ -30,6 +31,12 @@ export default defineConfig({
             n.includes('/src/i18n/')
           ) {
             return 'pavilion-stage';
+          }
+          if (
+            n.includes('/src/components/ProjectDocsDrawer') ||
+            n.includes('/docs/')
+          ) {
+            return 'project-docs';
           }
           if (
             n.includes('/node_modules/qrcode/') ||

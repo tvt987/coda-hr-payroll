@@ -5,6 +5,7 @@ const CompensationPavilion3DStage = lazy(
   () => import('./components/CompensationPavilion3DStage')
 );
 const WorkbenchDeep = lazy(() => import('./components/WorkbenchDeep'));
+const ProjectDocsDrawer = lazy(() => import('./components/ProjectDocsDrawer'));
 
 const MASTHEAD_TABS: ReadonlyArray<{
   id: WorkspaceTab;
@@ -28,6 +29,8 @@ export function App() {
   const [theme, setTheme] = useState<Theme>('light');
   const [shortcutLegendOpen, setShortcutLegendOpen] = useState<boolean>(false);
   const [deepMounted, setDeepMounted] = useState<boolean>(false);
+  const [docsOpen, setDocsOpen] = useState<boolean>(false);
+  const [docsMounted, setDocsMounted] = useState<boolean>(false);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -155,8 +158,36 @@ export function App() {
             })}
           </nav>
 
-          {/* Right Utility Controls: EN/VI, VND/USD, Shortcuts, Theme */}
-          <div className="flex shrink-0 items-center gap-1.5">
+          {/* Right Utility Controls: Docs, EN/VI, VND/USD, Shortcuts, Theme */}
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <button
+              type="button"
+              data-testid="project-docs-launcher"
+              aria-expanded={docsOpen}
+              aria-label={isVi ? 'Mở Tài Liệu & Công Nghệ Dự Án' : 'Open Project Docs & Tech Dossier'}
+              onClick={() => {
+                setDocsMounted(true);
+                setDocsOpen(true);
+              }}
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-blue-600/40 bg-blue-600/10 px-2 text-[10.5px] font-extrabold text-blue-700 transition hover:border-blue-700 hover:bg-blue-700 hover:text-white sm:gap-1.5 sm:px-2.5 sm:text-[11px] dark:border-blue-400/40 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-600 dark:hover:text-white"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3.5 w-3.5 shrink-0"
+                aria-hidden="true"
+              >
+                <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                <path d="M8 7h8" />
+                <path d="M8 11h6" />
+              </svg>
+              <span className="sm:hidden">Docs</span>
+              <span className="hidden sm:inline">{isVi ? 'Tài Liệu' : 'Docs & Tech'}</span>
+            </button>
             <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[10.5px] font-extrabold">
               <button
                 type="button"
@@ -312,6 +343,17 @@ export function App() {
           <div className="surface-card min-h-[760px] rounded-2xl p-6" aria-hidden="true" />
         )}
       </main>
+
+      {docsMounted && (
+        <Suspense fallback={null}>
+          <ProjectDocsDrawer
+            lang={lang}
+            open={docsOpen}
+            onOpenChange={setDocsOpen}
+            hideLauncher
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
