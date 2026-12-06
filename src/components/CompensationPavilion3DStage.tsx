@@ -16,9 +16,21 @@ import {
   type PayrollEngagementMode,
 } from '../engines/globalPayroll3dEngine';
 import { simulateEsopVesting } from '../engines/esopVestingEngine';
+import {
+  PAVILION_ACTIVITY_PHASES,
+  computeActivityRigTargets,
+  createActivityDirectorState,
+  getActivityPhaseSpec,
+  selectActivityPhase,
+  stepActivityDirector,
+  toggleActivityAutoCycle,
+  type PavilionActivityDirectorState,
+  type PavilionActivityPhaseId,
+} from '../engines/pavilionActivityDirector';
 import { USD_EXCHANGE_RATE } from '../engines/pricing';
 import type { Currency, Lang } from '../i18n/translations';
 import { ClientPerfTelemetryGuard } from '../graphics/clientPerfTelemetryGuard';
+import { createLivingPavilionActors } from '../graphics/livingPavilionActors';
 import {
   AtelierSoftboxPMREM,
   DisposableRegistry,
@@ -77,8 +89,8 @@ const CAMERA_PRESET_TARGETS: Record<
   { pos: [number, number, number]; target: [number, number, number] }
 > = {
   pavilion_overview: {
-    pos: [0.35, 3.62, 8.85],
-    target: [0.20, 1.15, -0.08],
+    pos: [0.38, 3.82, 9.48],
+    target: [0.28, 1.16, 0.34],
   },
   section_cutaway: {
     pos: [2.05, 2.08, 6.35],
@@ -177,6 +189,9 @@ export default function CompensationPavilion3DStage({
   const [eorMode, setEorMode] = useState<PayrollEngagementMode>('direct_b2b');
   const [paused, setPaused] = useState<boolean>(false);
   const [zoomScale, setZoomScale] = useState<number>(1.0);
+  const [directorState, setDirectorState] = useState<PavilionActivityDirectorState>(() =>
+    createActivityDirectorState('cycle_audit', true)
+  );
   const [selectedArtifact, setSelectedArtifact] = useState<SelectedArtifactState>({
     kind: 'monolith',
     index: 0,
@@ -186,6 +201,7 @@ export default function CompensationPavilion3DStage({
   const fpsTextRef = useRef<HTMLSpanElement | null>(null);
   const perfGuardRef = useRef<ClientPerfTelemetryGuard | null>(null);
   const zoomScaleRef = useRef<number>(1.0);
+  const directorClockRef = useRef<PavilionActivityDirectorState>(directorState);
   const invalidateShadowTriggerRef = useRef<(() => void) | null>(null);
   const wakeRenderRef = useRef<(() => void) | null>(null);
   const firstSyncSkippedRef = useRef<boolean>(false);
@@ -903,6 +919,17 @@ export default function CompensationPavilion3DStage({
     archGroup.add(pulseInst);
 
     // -------------------------------------------------------------------------
+    // 6b. Wave 18 Living World: CFO, People-Ops Director, Glass Briefing Table,
+    //     Seated Compliance Auditor at Dual-Monitor Terminal & Disbursement Arcs
+    // -------------------------------------------------------------------------
+    const livingActors = createLivingPavilionActors(registry, {
+      titaniumMat,
+      champagneMat,
+      limestoneMat,
+    });
+    scene.add(livingActors.root);
+
+    // -------------------------------------------------------------------------
     // 7. Pointer Orbit + Raycast Picking + Rule 12 Modifier-Only Wheel Zoom
     // -------------------------------------------------------------------------
     let isDragging = false;
@@ -1024,7 +1051,22 @@ export default function CompensationPavilion3DStage({
 
     let isDocHidden = document.hidden;
     let isInView = true;
+    let isBgWebglPaused = false;
     let isDisposed = false;
+    const onPauseBgWebgl = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ paused?: boolean } | boolean | undefined>).detail;
+      if (typeof detail === 'boolean') {
+        isBgWebglPaused = detail;
+      } else if (detail && typeof detail === 'object' && typeof detail.paused === 'boolean') {
+        isBgWebglPaused = detail.paused;
+      } else {
+        isBgWebglPaused = !isBgWebglPaused;
+      }
+      if (!isBgWebglPaused) {
+        wakeRenderRef.current?.();
+      }
+    };
+    window.addEventListener('tvt:pause-bg-webgl', onPauseBgWebgl);
     const motionMql =
       typeof window.matchMedia === 'function'
         ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -1069,6 +1111,9 @@ export default function CompensationPavilion3DStage({
     const desiredLook = new THREE.Vector3();
     const offsetVec = new THREE.Vector3();
     const losRaycaster = new THREE.Raycaster();
+    const esopPeakEmerald = new THREE.Color('#10b981');
+    const esopPeakGold = new THREE.Color('#fbbf24');
+    const esopPeakBlend = new THREE.Color('#10b981');
 
     let nightBlend = 0;
     let cutBlend = 0;
@@ -1131,7 +1176,7 @@ export default function CompensationPavilion3DStage({
       rafId = null;
       if (isDisposed) return;
 
-      if (isDocHidden || !isInView || perfGuard.getSnapshot().paused) {
+      if (isDocHidden || !isInView || isBgWebglPaused || perfGuard.getSnapshot().paused) {
         lastTickMs = nowMs;
         scheduleNext();
         return;
@@ -1254,8 +1299,21 @@ export default function CompensationPavilion3DStage({
         lCol.mesh.scale.set(1, lCol.curH, 1);
       }
 
+      // Step Wave 18 Living World Activity Director (0 React renders unless phase transitions)
+      const prevDirector = directorClockRef.current;
+      const nextDirector = stepActivityDirector(prevDirector, dt * (reducedMotion ? 0.25 : 1.0));
+      directorClockRef.current = nextDirector;
+      if (nextDirector.activePhase !== prevDirector.activePhase) {
+        setDirectorState(nextDirector);
+        markShadowDirty();
+      }
+      const rigTargets = computeActivityRigTargets(nextDirector.activePhase, simTimeSec);
+      livingActors.update(dt, simTimeSec, rigTargets, nightBlend, cutBlend);
+
       // Update Grounded 48-Month ESOP Stepped Terrace Crystal Escalator
-      const multScale = st.esopMultiple === 3 ? 0.72 : st.esopMultiple === 5 ? 0.96 : 1.28;
+      const multScale =
+        (st.esopMultiple === 3 ? 0.72 : st.esopMultiple === 5 ? 0.96 : 1.28) *
+        rigTargets.esopBoostFactor;
       for (let m = 0; m < 48; m += 1) {
         const slot = esopSlotCoords[m];
         const isPreCliff = m < 11;
@@ -1277,6 +1335,11 @@ export default function CompensationPavilion3DStage({
       esopPulseMat.uniforms.uTime.value = simTimeSec;
       esopPulseMat.uniforms.uSelectedMonth.value = st.selectedEsopMonth - 1;
       esopPulseMat.uniforms.uNightFactor.value = nightBlend;
+      esopPeakBlend.copy(esopPeakEmerald).lerp(
+        esopPeakGold,
+        rigTargets.phase === 'equity_grant' ? 0.92 : rigTargets.phase === 'board_signoff' ? 0.35 : 0.0
+      );
+      esopPulseMat.uniforms.uVestPeakColor.value.copy(esopPeakBlend);
 
       // Update Curved Global EOR-vs-B2B Corridor Arch & Settlement Pulses
       const isEor = st.eorMode === 'eor';
@@ -1299,7 +1362,7 @@ export default function CompensationPavilion3DStage({
         hn.ring.scale.set(ringPulse, ringPulse, 1);
       }
 
-      const flowSpeed = isEor ? 0.11 : 0.19;
+      const flowSpeed = (isEor ? 0.11 : 0.19) * rigTargets.archFlowMultiplier;
       for (let i = 0; i < PULSE_COUNT; i += 1) {
         pulseOffsets[i] = (pulseOffsets[i] + dt * flowSpeed) % 1;
         const pt = archCenterCurve.getPoint(pulseOffsets[i]);
@@ -1341,6 +1404,15 @@ export default function CompensationPavilion3DStage({
     };
     document.addEventListener('visibilitychange', onVisibility);
 
+    // Initialize Living World actors into expressive natural poses before frame 0
+    livingActors.update(
+      0.016,
+      0.4,
+      computeActivityRigTargets(directorClockRef.current.activePhase, 0.4),
+      0,
+      0
+    );
+
     // Synchronous 6-frame warmup (skipFirstN: 5 + sampleCount = 1 steady-state)
     camera.position.set(
       CAMERA_PRESET_TARGETS.pavilion_overview.pos[0],
@@ -1377,6 +1449,7 @@ export default function CompensationPavilion3DStage({
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       if (paceTimerId !== null) window.clearTimeout(paceTimerId);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('tvt:pause-bg-webgl', onPauseBgWebgl);
       motionMql?.removeEventListener?.('change', onMotionChange);
       resizeObserver?.disconnect();
       intersectionObserver?.disconnect();
@@ -1477,6 +1550,22 @@ export default function CompensationPavilion3DStage({
   ]);
 
   const isVi = lang === 'vi';
+  const activePhaseSpec = getActivityPhaseSpec(directorState.activePhase);
+
+  const handleSelectActivityPhase = (phaseId: PavilionActivityPhaseId) => {
+    const next = selectActivityPhase(directorClockRef.current, phaseId, false);
+    directorClockRef.current = next;
+    setDirectorState(next);
+    invalidateShadowTriggerRef.current?.();
+    wakeRenderRef.current?.();
+  };
+
+  const handleToggleAutoCycle = () => {
+    const next = toggleActivityAutoCycle(directorClockRef.current);
+    directorClockRef.current = next;
+    setDirectorState(next);
+    wakeRenderRef.current?.();
+  };
 
   const handleToggleLighting = () => {
     setLighting((prev) => (prev === 'daylight' ? 'executive_night' : 'daylight'));
@@ -1622,6 +1711,96 @@ export default function CompensationPavilion3DStage({
         </div>
       </div>
 
+      {/* Wave 18 Executive Pavilion Living Cycle Bar (4 Interactive Phases + Auto-Cycle, Zero Emojis) */}
+      <div
+        data-testid="pavilion-living-cycle-bar"
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2"
+      >
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-1 font-mono-num text-[10px] font-extrabold tracking-wide text-amber-800 dark:text-amber-300">
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ backgroundColor: activePhaseSpec.accentHex }}
+            />
+            {isVi ? 'CHU KỲ TRỰC TIẾP' : 'EXECUTIVE CYCLE'}
+          </span>
+
+          <div
+            role="group"
+            aria-label={isVi ? 'Chọn pha hoạt động đài điều hành' : 'Executive pavilion activity phase'}
+            className="flex flex-wrap items-center gap-1"
+          >
+            {PAVILION_ACTIVITY_PHASES.map((phase) => {
+              const active = directorState.activePhase === phase.id;
+              return (
+                <button
+                  key={phase.id}
+                  type="button"
+                  data-testid={`activity-phase-${phase.id}`}
+                  aria-pressed={active}
+                  onClick={() => handleSelectActivityPhase(phase.id)}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                    active
+                      ? 'text-white shadow-2xs'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
+                  }`}
+                  style={
+                    active
+                      ? {
+                          backgroundColor: phase.accentHex,
+                          borderColor: phase.accentHex,
+                        }
+                      : undefined
+                  }
+                >
+                  <span
+                    className={`font-mono-num text-[9.5px] font-extrabold ${
+                      active ? 'opacity-90' : 'opacity-65'
+                    }`}
+                  >
+                    {phase.stepCode}
+                  </span>
+                  <span>{isVi ? phase.labelVi : phase.labelEn}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            data-testid="living-cycle-caption"
+            className="hidden whitespace-nowrap text-[11px] font-medium text-[var(--ink-secondary)] xl:inline"
+          >
+            {isVi ? activePhaseSpec.summaryVi : activePhaseSpec.summaryEn}
+          </span>
+          <button
+            type="button"
+            data-testid="activity-autocycle-btn"
+            aria-pressed={directorState.autoCycle}
+            onClick={handleToggleAutoCycle}
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10.5px] font-extrabold transition ${
+              directorState.autoCycle
+                ? 'border-emerald-600/50 bg-emerald-600/12 text-emerald-800 dark:text-emerald-300'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+            }`}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              className="h-3 w-3 shrink-0"
+              aria-hidden="true"
+            >
+              <path d="M13.2 6.2A5.5 5.5 0 0 0 3.7 4.4M2.8 9.8a5.5 5.5 0 0 0 9.5 1.8" />
+              <path d="M13.5 3.2v3.1h-3.1M2.5 12.8V9.7h3.1" />
+            </svg>
+            <span>{isVi ? 'Tự Động' : 'Auto-Cycle'}</span>
+          </button>
+        </div>
+      </div>
+
       {/* Main Above-the-Fold Grid: >= 67% 3D Canvas (>= 580px tall) + Crisp Right Control Deck */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2.15fr)_minmax(340px,0.95fr)]">
         {/* Left: Persistent WebGL2 3D Viewport */}
@@ -1663,6 +1842,22 @@ export default function CompensationPavilion3DStage({
               style={{ color: lighting === 'daylight' ? '#475569' : '#cbd5e1' }}
             >
               {calloutSummary.detail}
+            </div>
+            <div
+              className="mt-1.5 flex items-center gap-1.5 border-t pt-1 font-mono-num text-[9.5px] font-extrabold tracking-wide"
+              style={{
+                borderColor:
+                  lighting === 'daylight' ? 'rgba(203, 213, 225, 0.75)' : 'rgba(51, 65, 85, 0.8)',
+                color: activePhaseSpec.accentHex,
+              }}
+            >
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: activePhaseSpec.accentHex }}
+              />
+              <span>
+                {activePhaseSpec.stepCode} · {isVi ? activePhaseSpec.badgeVi : activePhaseSpec.badgeEn}
+              </span>
             </div>
           </div>
 
